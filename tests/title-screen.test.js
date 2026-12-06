@@ -21,7 +21,7 @@ async function waitUntil(predicate, label) {
   throw new Error(`WAIT_TIMEOUT_${label}`);
 }
 
-test("TitleScreen requires one interaction for the intro and a fresh one after ready", async () => {
+test("TitleScreen starts the opening and permitted audio automatically, then accepts Enter after ready", async () => {
   const elements = createFakeTitleElements();
   const calls = [];
   const screen = new TitleScreen({
@@ -37,11 +37,10 @@ test("TitleScreen requires one interaction for the intro and a fresh one after r
   screen.start();
 
   assert.equal(elements.root.classList.has("active"), true);
+  assert.equal(elements.root.classList.has("intro"), true);
   assert.equal(elements.logo.src.endsWith("/title-logo.png"), true);
   assert.equal(elements.prompt.attributes.get("aria-hidden"), "false");
-  elements.root.dispatch("click");
   await waitUntil(() => calls.includes("thunder"), "TITLE_THUNDER");
-  assert.equal(elements.root.classList.has("intro"), true);
   assert.equal(elements.prompt.attributes.get("aria-hidden"), "true");
   elements.root.dispatch("click");
   assert.equal(calls.includes("start"), false);
@@ -79,7 +78,6 @@ test("slow audio permission joins the current title cue and skips expired effect
     });
     try {
       screen.start();
-      elements.root.dispatch("keydown", { key: "Enter" });
       t.mock.timers.tick(delay);
       assert.deepEqual(calls, []);
       allow(true);
@@ -87,6 +85,36 @@ test("slow audio permission joins the current title cue and skips expired effect
       t.mock.timers.tick(V9_TITLE_SCREEN_TIMING.READY_MS);
       assert.deepEqual(calls, expected);
       assert.equal(screen.isReady, true);
+    } finally { screen.dispose(); }
+  }
+});
+
+test("a gesture unlocks the current cue after blocked autoplay without restarting the opening", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [time, expected] of [[4000, ["whiteout"]], [8000, ["confirm", "start"]]]) {
+    const elements = createFakeTitleElements();
+    const calls = [];
+    let allowAutoplay;
+    let attempts = 0;
+    const screen = new TitleScreen({
+      elements,
+      onPrepare: () => ++attempts === 1 ? new Promise(resolve => { allowAutoplay = resolve; }) : true,
+      onThunder: () => calls.push("thunder"), onWhiteout: () => calls.push("whiteout"),
+      onTitleTheme: () => calls.push("theme"), onConfirm: () => calls.push("confirm"),
+      onStart: () => calls.push("start")
+    });
+    try {
+      screen.start();
+      t.mock.timers.tick(time);
+      assert.deepEqual(calls, []);
+      assert.equal(elements.prompt.attributes.get("aria-hidden"), "false");
+      elements.root.dispatch("click");
+      await new Promise(resolve => setImmediate(resolve));
+      allowAutoplay(true);
+      await new Promise(resolve => setImmediate(resolve));
+      t.mock.timers.tick(V9_TITLE_SCREEN_TIMING.EXIT_MS);
+      assert.deepEqual(calls, expected);
+      assert.equal(attempts, 2);
     } finally { screen.dispose(); }
   }
 });

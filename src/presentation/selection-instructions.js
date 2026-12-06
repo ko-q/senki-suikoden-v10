@@ -60,7 +60,7 @@ export function selectionInstruction(unit, availableActions, preview = false) {
   }
   const skills = names.length ? ` 使用可能：${names.join("・")}。` : "";
   const attack = actions.has(ActionType.NORMAL_ATTACK) ? "赤丸の敵を直接攻撃できます。" : "";
-  if (preview) return `仮移動中。青丸で移動先を変更、元のマスで取消。「待機」で向きを決めます。${attack}${skills}`;
+  if (preview) return `仮移動中。青丸で行き先変更、元のマスで仮移動取消、対象外のマスで選択解除。「待機」で向きを決めます。${attack}${skills}`;
   return attack
     ? `${attack}${skills} 移動、または「待機」でその場の方向転換も選べます。`
     : `移動先を選べます。${skills} 移動せず向きだけ変える場合は「待機」を選べます。`;

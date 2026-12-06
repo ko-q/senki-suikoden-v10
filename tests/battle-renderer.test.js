@@ -170,7 +170,8 @@ test("presentation focus follows offscreen enemies while commands stay locked an
 test("waiting-unit labels follow event state without hiding independent confusion and illusion", () => {
   const restore = installFakeDocument();
   const stage = createServiceStage({ map: [["plain", "plain", "plain"]],
-    units: ["infiltrator", "defector", "cart"].map((id, x) => ({ id, army: "ENEMY", position: { x, y: 0 }, actionState: "FINISHED" })),
+    units: ["infiltrator", "defector", "cart"].map((id, x) => ({ id, army: "ENEMY", position: { x, y: 0 }, actionState: "FINISHED",
+      character: { martial: 100 - x, command: 75 + x, intelligence: x } })),
     events: [{ id: "arrival", type: "MISSION_TRANSITION", trigger: "AFTER_OPERATION" }],
     unitControlRules: [
       { unitId: "infiltrator", inactiveUntilEventId: "arrival", actionLabel: "潜入待機" },
@@ -186,10 +187,14 @@ test("waiting-unit labels follow event state without hiding independent confusio
     const before = createStageDigest(stage);
     renderer.render(stage, { ...view, selectedUnit: unit });
     assert.equal(elements.selectedUnitName.textContent, `部隊情報：${unit.character.name}`);
-    assert.match(elements.selectedUnitInfo.attributes.get("aria-label"), /infiltrator。兵力[\s\S]*撹乱2・幻術1・潜入待機。クリック・長押し・Enter/);
+    const shownStats = () => [elements.selectedUnitMartial, elements.selectedUnitCommand, elements.selectedUnitIntelligence]
+      .map(element => element.textContent);
+    assert.deepEqual(shownStats(), ["100", "75", "0"]);
+    assert.match(elements.selectedUnitInfo.attributes.get("aria-label"), /infiltrator。武力 100、統率 75、知略 0。兵力[\s\S]*撹乱2・幻術1・潜入待機。クリック・長押し・Enter/);
     assert.match(elements.selectedUnitText.textContent, /撹乱2/); assert.match(elements.selectedUnitText.textContent, /幻術1/);
     assert.match(elements.selectedUnitText.textContent, /潜入待機/);
     renderer.render(stage, { ...view, selectedUnit: stage.getUnit("defector") });
+    assert.deepEqual(shownStats(), ["99", "76", "1"]);
     assert.match(elements.selectedUnitText.textContent, /陣中待機/);
     assert.equal(createStageDigest(stage), before);
     stage.eventManager.resolveChain({ stage, trigger: "AFTER_OPERATION" });
@@ -202,6 +207,9 @@ test("waiting-unit labels follow event state without hiding independent confusio
     stage.setTurnAndPhase(1, "ENEMY");
     renderer.render(stage, { ...view, selectedUnit: stage.getUnit("cart") });
     assert.match(elements.selectedUnitText.textContent, /状態 通常/);
+    renderer.render(stage, { ...view, selectedUnit: null });
+    assert.equal(elements.selectedUnitInfo.hidden, true);
+    assert.deepEqual(shownStats(), ["", "", ""]);
     assert.deepEqual(stage.battleLog.getEntries(), []);
   } finally { renderer.unbindHandlers(); restore(); }
 });

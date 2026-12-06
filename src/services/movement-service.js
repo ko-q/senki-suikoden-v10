@@ -86,13 +86,10 @@ function comparePathPositions(leftPath, rightPath) {
 }
 
 function comparePathNodes(left, right) {
-  if (left.cost !== right.cost) {
-    return left.cost - right.cost;
-  }
-  if (left.path.length !== right.path.length) {
-    return left.path.length - right.path.length;
-  }
-  return comparePathPositions(left.path, right.path);
+  return left.estimatedCost - right.estimatedCost
+    || left.estimatedSteps - right.estimatedSteps
+    || left.sharedCells - right.sharedCells
+    || comparePathPositions(left.path, right.path);
 }
 
 function compareReachableEntries(left, right) {
@@ -178,19 +175,38 @@ export class MovementService {
       return Object.freeze([]);
     }
 
+    const candidates = [];
+    const previousVisits = new Map();
+    while (candidates.length < limit) {
+      const path = this.#nextCandidate(unit, stage, origin, destination, lowerBounds, candidates, previousVisits);
+      if (path === null) break;
+      candidates.push(freezePath(path));
+      // Among equally cheap, equally short paths, offer different intermediate
+      // cells. An origin or destination shared by every path adds no information.
+      for (const position of path.slice(0, -1)) {
+        const key = position.toKey();
+        previousVisits.set(key, (previousVisits.get(key) ?? 0) + 1);
+      }
+    }
+    return Object.freeze(candidates);
+  }
+
+  #nextCandidate(unit, stage, origin, destination, lowerBounds, candidates, previousVisits) {
     const queue = new MinPriorityQueue(comparePathNodes);
     queue.enqueue({
       position: origin,
       path: [],
       cost: 0,
+      estimatedCost: lowerBounds.get(origin.toKey()),
+      estimatedSteps: origin.manhattanDistanceTo(destination),
+      sharedCells: 0,
       visitedKeys: new Set([origin.toKey()])
     });
-    const candidates = [];
 
-    while (queue.size > 0 && candidates.length < limit) {
+    while (queue.size > 0) {
       const current = queue.dequeue();
       if (current.position.equals(destination)) {
-        candidates.push(freezePath(current.path));
+        if (!candidates.some(path => comparePathPositions(path, current.path) === 0)) return current.path;
         continue;
       }
 
@@ -218,12 +234,15 @@ export class MovementService {
           position: neighbor,
           path: [...current.path, neighbor],
           cost: nextCost,
+          estimatedCost: nextCost + lowerBound,
+          estimatedSteps: current.path.length + 1 + neighbor.manhattanDistanceTo(destination),
+          sharedCells: current.sharedCells + (previousVisits.get(key) ?? 0),
           visitedKeys: nextVisitedKeys
         });
       }
     }
 
-    return Object.freeze(candidates);
+    return null;
   }
 
   /**

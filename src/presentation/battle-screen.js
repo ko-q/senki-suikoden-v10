@@ -214,14 +214,13 @@ export class BattleScreen {
       } else if (this.#selectableTargets.includes(cell.occupant)) {
         this.#executeNormalAttack(cell.occupant);
         return;
-      } else if (cell.occupant === null && this.#reachableByKey.has(position.toKey())
-        && !this.#preview.destination.equals(position)) {
+      } else if (this.#preview.destination.equals(position)) {
+        this.#renderer.showCommandInstruction(this.#instruction());
+        return;
+      } else if (cell.occupant === null && this.#reachableByKey.has(position.toKey())) {
         this.#previewAt(position);
       } else {
-        this.#renderer.showCommandInstruction(this.#preview.destination.equals(position)
-          ? this.#instruction()
-          : "このマスには移動できません。青い印で行き先を変更、元のマスで取り消せます。");
-        return;
+        this.#clearSelection();
       }
       this.refresh();
       return;

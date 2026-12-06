@@ -64,6 +64,9 @@ const REQUIRED_ELEMENT_KEYS = Object.freeze([
   "phaseValue",
   "resetButton",
   "selectedUnitName",
+  "selectedUnitMartial",
+  "selectedUnitCommand",
+  "selectedUnitIntelligence",
   "selectedUnitText",
   "selectedUnitPortrait",
   "tacticButton",
@@ -573,11 +576,16 @@ export class BattleRenderer {
     if (unit && !statuses.length && !inactiveRules.length && unit.actionState === UnitActionState.FINISHED
       && stage.armyManager.getAffiliation(unit) === stage.phase) statuses.push("行動済み");
     const name = unit === null ? "" : `部隊情報：${unit.character.name}`;
+    const character = unit?.character;
+    this.#elements.selectedUnitMartial.textContent = String(character?.martial ?? "");
+    this.#elements.selectedUnitCommand.textContent = String(character?.command ?? "");
+    this.#elements.selectedUnitIntelligence.textContent = String(character?.intelligence ?? "");
     const summary = unit === null ? "" : `兵力 ${unit.troops}/${unit.maxTroops}　方向 ${facingNames[viewState.previewFacing ?? unit.facing]}　移動 ${unit.move}　状態 ${statuses.join("・") || "通常"}`;
     this.#elements.selectedUnitName.textContent = name;
     this.#elements.selectedUnitText.textContent = summary;
-    this.#elements.selectedUnitInfo.setAttribute("aria-label",
-      `${name}。${summary}。クリック・長押し・Enterで能力詳細`);
+    this.#elements.selectedUnitInfo.setAttribute("aria-label", character
+      ? `${name}。武力 ${character.martial}、統率 ${character.command}、知略 ${character.intelligence}。${summary}。クリック・長押し・Enterで能力詳細`
+      : "");
   }
 
   #renderControls(viewState) {

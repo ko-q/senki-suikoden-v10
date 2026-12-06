@@ -225,13 +225,13 @@ body {
   cursor: pointer;
 }
 
-.title-screen:not(.intro) .title-prompt {
+.title-screen.intro:not(.ready) .title-prompt[aria-hidden="false"] {
   opacity: 1;
   text-align: center;
 }
 
 .title-screen:not(.ready) .title-ready-label,
-.title-screen.intro .title-opening-label {
+.title-screen.ready .title-opening-label {
   display: none;
 }
 

@@ -13,7 +13,7 @@
       class="title-screen active"
       role="button"
       tabindex="0"
-      aria-label="戦旗水滸伝。タップまたはEnterキーで音声つきのタイトル演出を開始"
+      aria-label="戦旗水滸伝。オープニング再生中。タップまたはEnterキーで音声を再生"
       aria-hidden="false"
     >
       <div id="titleBackground" class="title-bg" aria-hidden="true"></div>
@@ -44,7 +44,7 @@
         <span class="right-note">© 2026 Ochi-made Prototype</span>
       </div>
       <div id="titlePrompt" class="title-prompt" aria-hidden="false">
-        <span class="title-opening-label">音声つきで開始<span class="sub">タップまたは Enter キー</span></span>
+        <span class="title-opening-label">音を出す<span class="sub">タップまたは Enter キー</span></span>
         <span class="title-ready-label">TAP HERE TO START<span class="sub">Touch Here to Start</span></span>
       </div>
     </section>
@@ -70,7 +70,13 @@
               <div id="selectedUnitInfo" class="selected-character">
                 <p class="unit-detail-open-hint">長押しで詳細<span class="detail-click-hint"> ／ クリック・Enterでも開く</span></p>
                 <div class="selected-unit-heading">
-                  <span id="selectedUnitName"></span><span id="selectedUnitPortrait" class="character-portrait selected-portrait" hidden></span>
+                  <span id="selectedUnitName"></span>
+                  <span id="selectedUnitPortrait" class="character-portrait selected-portrait" hidden></span>
+                  <dl class="selected-unit-stats">
+                    <div><dt>武力</dt><dd id="selectedUnitMartial"></dd></div>
+                    <div><dt>統率</dt><dd id="selectedUnitCommand"></dd></div>
+                    <div><dt>知略</dt><dd id="selectedUnitIntelligence"></dd></div>
+                  </dl>
                 </div>
                 <p id="selectedUnitText" class="unit-summary"></p>
               </div>

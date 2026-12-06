@@ -46,7 +46,7 @@ function safeInvoke(callback) {
 }
 
 /**
- * v9互換の二段階タイトル入力を所有し、Game開始前のUIと音声callbackだけを扱う。
+ * タイトル演出を自動再生し、演出後の入力で章選択に進む。
  */
 export class TitleScreen {
   #elements;
@@ -60,7 +60,6 @@ export class TitleScreen {
   #onStart;
   #timers;
   #started;
-  #introStarted;
   #audioReady = false;
   #currentCue = null;
   #ready;
@@ -98,7 +97,6 @@ export class TitleScreen {
     this.#onStart = onStart;
     this.#timers = new Set();
     this.#started = false;
-    this.#introStarted = false;
     this.#ready = false;
     this.#closed = false;
     this.#disposed = false;
@@ -125,6 +123,12 @@ export class TitleScreen {
     this.#elements.root.addEventListener("click", this.#handleClick);
     this.#elements.root.addEventListener("keydown", this.#handleKeydown);
     this.#elements.root.focus?.({ preventScroll: true });
+    this.#elements.root.classList.add("intro");
+    this.#setCue(this.#onThunder);
+    this.#schedule(this.#timing.WHITEOUT_AUDIO_MS, () => this.#setCue(this.#onWhiteout));
+    this.#schedule(this.#timing.TITLE_THEME_MS, () => this.#setCue(this.#onTitleTheme));
+    this.#schedule(this.#timing.READY_MS, () => this.#setReady());
+    this.#prepareAudio();
   }
 
   dispose() {
@@ -160,31 +164,26 @@ export class TitleScreen {
     if (!this.#started || this.#disposed || this.#closed) {
       return;
     }
-    // Call resume inside a real activation, including a retry after a blocked tap.
-    if (!this.#audioReady) {
-      safeInvoke(this.#onPrepare).then((prepared) => {
-        if (prepared === false || this.#audioReady || this.#disposed || this.#closed) return;
-        this.#audioReady = true;
-        if (this.#currentCue !== null) safeInvoke(this.#currentCue);
-      });
-    }
-    if (!this.#introStarted) {
-      this.#beginIntro();
-      return;
-    }
-    if (this.#ready) {
-      this.#leave();
-    }
+    // A pending autoplay request must not consume the first genuine gesture.
+    this.#prepareAudio();
+    if (this.#ready) this.#leave();
   }
 
-  #beginIntro() {
-    this.#introStarted = true;
-    this.#elements.prompt.setAttribute("aria-hidden", "true");
-    this.#elements.root.classList.add("intro");
-    this.#setCue(this.#onThunder);
-    this.#schedule(this.#timing.WHITEOUT_AUDIO_MS, () => this.#setCue(this.#onWhiteout));
-    this.#schedule(this.#timing.TITLE_THEME_MS, () => this.#setCue(this.#onTitleTheme));
-    this.#schedule(this.#timing.READY_MS, () => this.#setReady());
+  #prepareAudio() {
+    if (this.#audioReady) return;
+    safeInvoke(this.#onPrepare).then(prepared => {
+      if (prepared === false || this.#audioReady || this.#disposed || this.#elements.root.hidden) return;
+      this.#audioReady = true;
+      if (this.#closed) {
+        safeInvoke(this.#onConfirm);
+        return;
+      }
+      if (!this.#ready) {
+        this.#elements.prompt.setAttribute("aria-hidden", "true");
+        this.#elements.root.setAttribute("aria-label", "戦旗水滸伝。オープニング再生中");
+      }
+      safeInvoke(this.#currentCue);
+    });
   }
 
   #setCue(cue) {
@@ -208,7 +207,7 @@ export class TitleScreen {
       return;
     }
     this.#closed = true;
-    safeInvoke(this.#onConfirm);
+    if (this.#audioReady) safeInvoke(this.#onConfirm);
     this.#elements.root.classList.add("leaving");
     this.#schedule(this.#timing.EXIT_MS, () => {
       if (this.#disposed) {

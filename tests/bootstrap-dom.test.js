@@ -77,7 +77,6 @@ test("bootstrap opens all nine chapters, starts the selected v9 battle, and load
     await import(`../src/app/bootstrap.js?dom-test=${Date.now()}`);
     assert.equal(createdViews.length, 0);
     assert.equal(title.root.hidden, false);
-    title.root.dispatch("click");
     await waitUntil(() => title.root.classList.has("intro"), "TITLE_INTRO");
     await waitUntil(() => title.root.classList.has("ready"), "TITLE_READY");
     const titleTheme = playingLoop();

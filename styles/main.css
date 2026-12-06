@@ -225,6 +225,16 @@ body {
   cursor: pointer;
 }
 
+.title-screen:not(.intro) .title-prompt {
+  opacity: 1;
+  text-align: center;
+}
+
+.title-screen:not(.ready) .title-ready-label,
+.title-screen.intro .title-opening-label {
+  display: none;
+}
+
 .title-screen.ready .title-prompt {
   opacity: 0.35;
   animation: title-prompt-firefly 2.7s ease-in-out infinite;

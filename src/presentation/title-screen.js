@@ -56,11 +56,13 @@ export class TitleScreen {
   #onThunder;
   #onWhiteout;
   #onTitleTheme;
+  #onConfirm;
   #onStart;
   #timers;
   #started;
   #introStarted;
-  #introAnimating = false;
+  #audioReady = false;
+  #currentCue = null;
   #ready;
   #closed;
   #disposed;
@@ -73,6 +75,7 @@ export class TitleScreen {
     onThunder = () => {},
     onWhiteout = () => {},
     onTitleTheme = () => {},
+    onConfirm = () => {},
     onStart
   }) {
     invariant(elements !== null && typeof elements === "object", "TITLE_SCREEN_ELEMENTS_REQUIRED");
@@ -84,13 +87,14 @@ export class TitleScreen {
     });
     this.#assetUrls = requireScreenVisualAssetCatalog(assetUrls);
     this.#timing = normalizeTiming(timing);
-    for (const callback of [onPrepare, onThunder, onWhiteout, onTitleTheme, onStart]) {
+    for (const callback of [onPrepare, onThunder, onWhiteout, onTitleTheme, onConfirm, onStart]) {
       invariant(typeof callback === "function", "TITLE_SCREEN_CALLBACK_INVALID");
     }
     this.#onPrepare = onPrepare;
     this.#onThunder = onThunder;
     this.#onWhiteout = onWhiteout;
     this.#onTitleTheme = onTitleTheme;
+    this.#onConfirm = onConfirm;
     this.#onStart = onStart;
     this.#timers = new Set();
     this.#started = false;
@@ -117,9 +121,10 @@ export class TitleScreen {
     this.#elements.root.hidden = false;
     this.#elements.root.classList.add("active");
     this.#elements.root.setAttribute("aria-hidden", "false");
-    this.#elements.prompt.setAttribute("aria-hidden", "true");
+    this.#elements.prompt.setAttribute("aria-hidden", "false");
     this.#elements.root.addEventListener("click", this.#handleClick);
     this.#elements.root.addEventListener("keydown", this.#handleKeydown);
+    this.#elements.root.focus?.({ preventScroll: true });
   }
 
   dispose() {
@@ -155,6 +160,14 @@ export class TitleScreen {
     if (!this.#started || this.#disposed || this.#closed) {
       return;
     }
+    // Call resume inside a real activation, including a retry after a blocked tap.
+    if (!this.#audioReady) {
+      safeInvoke(this.#onPrepare).then((prepared) => {
+        if (prepared === false || this.#audioReady || this.#disposed || this.#closed) return;
+        this.#audioReady = true;
+        if (this.#currentCue !== null) safeInvoke(this.#currentCue);
+      });
+    }
     if (!this.#introStarted) {
       this.#beginIntro();
       return;
@@ -167,27 +180,17 @@ export class TitleScreen {
   #beginIntro() {
     this.#introStarted = true;
     this.#elements.prompt.setAttribute("aria-hidden", "true");
-    // A suspended AudioContext may never settle resume(). Keep the game reachable.
-    const timer = this.#schedule(1000, () => this.#animateIntro(false));
-    safeInvoke(this.#onPrepare).then((prepared) => {
-      clearTimeout(timer);
-      this.#timers.delete(timer);
-      this.#animateIntro(prepared !== false);
-    });
+    this.#elements.root.classList.add("intro");
+    this.#setCue(this.#onThunder);
+    this.#schedule(this.#timing.WHITEOUT_AUDIO_MS, () => this.#setCue(this.#onWhiteout));
+    this.#schedule(this.#timing.TITLE_THEME_MS, () => this.#setCue(this.#onTitleTheme));
+    this.#schedule(this.#timing.READY_MS, () => this.#setReady());
   }
 
-  #animateIntro(withAudio) {
-    if (this.#disposed || this.#closed || this.#introAnimating) {
-      return;
-    }
-    this.#introAnimating = true;
-    this.#elements.root.classList.add("intro");
-    if (withAudio) {
-      safeInvoke(this.#onThunder);
-      this.#schedule(this.#timing.WHITEOUT_AUDIO_MS, () => safeInvoke(this.#onWhiteout));
-      this.#schedule(this.#timing.TITLE_THEME_MS, () => safeInvoke(this.#onTitleTheme));
-    }
-    this.#schedule(this.#timing.READY_MS, () => this.#setReady());
+  #setCue(cue) {
+    // A slow audio device joins the current part of the opening, even after READY.
+    this.#currentCue = cue;
+    if (this.#audioReady) safeInvoke(cue);
   }
 
   #setReady() {
@@ -196,7 +199,7 @@ export class TitleScreen {
     }
     this.#ready = true;
     this.#elements.root.classList.add("ready");
-    this.#elements.root.setAttribute("aria-label", "Title ready. Tap or press Enter to start.");
+    this.#elements.root.setAttribute("aria-label", "タップまたはEnterキーでステージ選択へ");
     this.#elements.prompt.setAttribute("aria-hidden", "false");
   }
 
@@ -205,6 +208,7 @@ export class TitleScreen {
       return;
     }
     this.#closed = true;
+    safeInvoke(this.#onConfirm);
     this.#elements.root.classList.add("leaving");
     this.#schedule(this.#timing.EXIT_MS, () => {
       if (this.#disposed) {

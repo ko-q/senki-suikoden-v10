@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildSite, verifySite } from "../scripts/site-package.mjs";
 import { GAME_VERSION } from "../src/config/version.js";
+import { V9_OPENING_STAGE_SOURCE } from "../src/definitions/v9-opening-stage-source.js";
 
 test("the release contains the nine-chapter player entry, maps and portraits, with no development tools", async (t) => {
   const temporaryRoot = await mkdtemp(path.join(tmpdir(), "senki-site-test-"));
@@ -13,6 +14,14 @@ test("the release contains the nine-chapter player entry, maps and portraits, wi
   const manifest = await buildSite(root);
   assert.equal(manifest.version, GAME_VERSION);
   assert.equal(manifest.chapters.length, 9);
+  const menuLabels = [
+    ["stage-select", "ステージ選択"], ["load-select", "ロード選択"], ["load-button", "ロード選択"],
+    ...V9_OPENING_STAGE_SOURCE.map(stage => [`chapter-${stage.chapterNumber}`, stage.title])
+  ];
+  for (const [filename, label] of menuLabels) {
+    const image = await readFile(path.join(root, manifest.assetBase, "assets/lettering", filename + ".svg"), "utf8");
+    assert.ok(image.includes(`<title>${label}</title>`), `Menu artwork must match the visible label: ${label}`);
+  }
   assert.equal(manifest.files.filter((file) => file.path.startsWith(`${manifest.assetBase}/assets/maps/`)).length, 9);
   assert.equal(manifest.files.filter((file) => file.path.startsWith(`${manifest.assetBase}/assets/portraits/`)).length, 166);
   assert.ok(manifest.files.every((file) => file.path === "index.html" || file.path === ".nojekyll" ||

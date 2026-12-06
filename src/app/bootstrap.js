@@ -107,6 +107,7 @@ const titleScreen = new TitleScreen({
   onThunder: () => audioController.playTitleThunder(),
   onWhiteout: () => audioController.playTitleWhiteoutHiss(),
   onTitleTheme: () => audioController.startTheme(AudioThemeId.TITLE),
+  onConfirm: () => audioController.playTitleConfirm(),
   onStart: () => { playerShell.showStageSelection(); game.start({ autoStart: false }); }
 });
 titleScreen.start();
@@ -137,12 +138,6 @@ audioButton.addEventListener("click", async () => {
 renderAudioButton();
 
 if (typeof globalThis.addEventListener === "function") {
-  globalThis.addEventListener("pointerdown", (event) => {
-    if (event?.target === audioButton) {
-      return;
-    }
-    game.unlockAudio().then(() => renderAudioButton());
-  }, { capture: true, once: true });
   globalThis.addEventListener("storage", (event) => {
     game.handleStorageEvent(event);
   });

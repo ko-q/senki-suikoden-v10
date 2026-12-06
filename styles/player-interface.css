@@ -150,6 +150,28 @@ button:disabled{opacity:.55;cursor:default}
   .stage-btn strong { letter-spacing: -.02em; }
 }
 .stage-btn small { font-size: 12px; line-height: 1.5; color: #f1ead8; }
+.stage-btn strong, #persistenceTitle { position: relative; }
+.menu-ink {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: var(--ink-height, 22px);
+  transform: translateY(-50%);
+  object-fit: contain;
+  pointer-events: none;
+  visibility: hidden;
+}
+#stageSelectTitle, #persistenceTitle { --ink-height: 33px; }
+.stage-btn .menu-ink { object-position: left center; }
+@media (forced-colors: none) {
+  #stageSelectTitle.has-menu-ink, #stageSelectLoadButton.has-menu-ink,
+  #persistenceTitle.has-menu-ink, .stage-btn strong.has-menu-ink {
+    color: transparent;
+    text-shadow: none;
+  }
+  .has-menu-ink > .menu-ink { visibility: visible; }
+}
 .stage-load-button {
   width: 100%;
   margin: 14px 0 2px;

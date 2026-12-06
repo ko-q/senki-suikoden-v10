@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { TitleScreen } from "../src/presentation/title-screen.js";
+import { TitleScreen, V9_TITLE_SCREEN_TIMING } from "../src/presentation/title-screen.js";
 import { createFakeTitleElements } from "../test-support/fake-battle-dom.js";
 
 const SHORT_TIMING = Object.freeze({
@@ -31,14 +31,18 @@ test("TitleScreen requires one interaction for the intro and a fresh one after r
     onThunder: () => calls.push("thunder"),
     onWhiteout: () => calls.push("whiteout"),
     onTitleTheme: () => calls.push("theme"),
+    onConfirm: () => calls.push("confirm"),
     onStart: () => calls.push("start")
   });
   screen.start();
 
   assert.equal(elements.root.classList.has("active"), true);
   assert.equal(elements.logo.src.endsWith("/title-logo.png"), true);
+  assert.equal(elements.prompt.attributes.get("aria-hidden"), "false");
   elements.root.dispatch("click");
-  await waitUntil(() => elements.root.classList.has("intro"), "TITLE_INTRO");
+  await waitUntil(() => calls.includes("thunder"), "TITLE_THUNDER");
+  assert.equal(elements.root.classList.has("intro"), true);
+  assert.equal(elements.prompt.attributes.get("aria-hidden"), "true");
   elements.root.dispatch("click");
   assert.equal(calls.includes("start"), false);
   await waitUntil(() => screen.isReady, "TITLE_READY");
@@ -49,9 +53,42 @@ test("TitleScreen requires one interaction for the intro and a fresh one after r
   assert.equal(calls.includes("start"), false);
   elements.root.dispatch("keydown", { key: "Enter", repeat: false });
   await waitUntil(() => calls.includes("start"), "TITLE_START");
+  assert.deepEqual(calls.slice(-2), ["confirm", "start"]);
   assert.equal(elements.root.hidden, true);
   assert.equal(screen.isClosed, true);
   screen.dispose();
+});
+
+test("slow audio permission joins the current title cue and skips expired effects", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const [delay, expected] of [
+    [2000, ["thunder", "whiteout", "theme"]],
+    [4000, ["whiteout", "theme"]],
+    [8000, ["theme"]]
+  ]) {
+    const elements = createFakeTitleElements();
+    const calls = [];
+    let allow;
+    const screen = new TitleScreen({
+      elements,
+      onPrepare: () => new Promise(resolve => { allow = resolve; }),
+      onThunder: () => calls.push("thunder"),
+      onWhiteout: () => calls.push("whiteout"),
+      onTitleTheme: () => calls.push("theme"),
+      onStart: () => {}
+    });
+    try {
+      screen.start();
+      elements.root.dispatch("keydown", { key: "Enter" });
+      t.mock.timers.tick(delay);
+      assert.deepEqual(calls, []);
+      allow(true);
+      await new Promise(resolve => setImmediate(resolve));
+      t.mock.timers.tick(V9_TITLE_SCREEN_TIMING.READY_MS);
+      assert.deepEqual(calls, expected);
+      assert.equal(screen.isReady, true);
+    } finally { screen.dispose(); }
+  }
 });
 
 test("disposing TitleScreen cancels pending callbacks and removes input listeners", async () => {

@@ -94,6 +94,25 @@ test("title thunder and whiteout hiss keep the v9 synthesized source sequence", 
   assert.equal(runtime.context.createdBufferSources.length, 10);
   assert.equal(runtime.controller.playTitleWhiteoutHiss(), true);
   assert.equal(runtime.context.createdBufferSources.length, 11);
+  assert.equal(runtime.controller.playTitleConfirm(), true);
+  assert.equal(runtime.context.createdBufferSources.at(-1).buffer.duration, 0.045);
+  assert.equal(runtime.context.createdOscillators.at(-1).frequency.value, 510);
+  runtime.controller.setEnabled(false);
+  assert.equal(runtime.controller.playTitleConfirm(), false);
+  runtime.controller.dispose();
+});
+
+test("a fresh title gesture can resume audio while an earlier resume is still pending", async () => {
+  const runtime = createController();
+  let releaseFirst;
+  runtime.context.resume = () => new Promise(resolve => { releaseFirst = resolve; });
+  const first = runtime.controller.unlock();
+  runtime.context.resume = FakeAudioContext.prototype.resume;
+  assert.equal(await runtime.controller.unlock(), true);
+  await runtime.controller.startTheme(AudioThemeId.TITLE);
+  releaseFirst();
+  assert.equal(await first, true);
+  assert.equal(runtime.context.startedSources.filter(source => source.loop).length, 1);
   runtime.controller.dispose();
 });
 

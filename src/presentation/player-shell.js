@@ -2,6 +2,7 @@ import { renderStrategyGuide } from "./strategy-guide.js";
 import { StageSelectionScreen } from "./stage-selection-screen.js";
 import { formatStageInformation } from "./stage-information.js";
 import { ModalFocus } from "./modal-focus.js";
+import { setMenuLabel } from "./menu-lettering.js";
 
 /** Owns navigation overlays; battle rules and session replacement stay in Game. */
 export class PlayerShell {
@@ -42,7 +43,8 @@ export class PlayerShell {
     const returnFocus = this.#activeInfoButton ?? this.#elements.stageSelectLoadButton;
     this.#hideInfo(false);
     this.#game.refreshManualSlots(false);
-    this.#elements.persistenceTitle.textContent = mode === "save" ? "セーブ選択" : "ロード選択";
+    if (mode === "save") setMenuLabel(this.#elements.persistenceTitle, "セーブ選択");
+    else setMenuLabel(this.#elements.persistenceTitle, "ロード選択", "load-select");
     this.#elements.saveSlotOverlay.dataset.mode = mode;
     this.#elements.saveSlotOverlay.hidden = false;
     this.#slotsFocus.activate(returnFocus);

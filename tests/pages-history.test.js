@@ -43,13 +43,17 @@ test("Pages serves the original resources of two cached entries alongside the cu
   for (const name of ["build-site.mjs", "site-package.mjs"]) {
     await cp(new URL(`../scripts/${name}`, import.meta.url), path.join(repo, "scripts", name));
   }
+  const portraits = {
+    expired: "lu_zhishen", first: "dong_chao", second: "lin_chong", current: "song_jiang"
+  };
+  const portraitSource = label => new URL(`../assets/portraits/${portraits[label]}.jpg`, import.meta.url);
 
   async function release(label, version) {
     await put("src/config/version.js", `export const GAME_VERSION = "${version}";\nexport const CONTENT_REVISION = "v10-v9-chapter-catalog-9";\n`);
     await put("src/app/bootstrap.js", `import { chapter } from "./stage.js";\nconsole.log("${label}", chapter);\n`);
     await put("src/app/stage.js", `export const chapter = "${label}";\n`);
-    await put("styles/player-interface.css", `/* ${label} */ .chapter { background-image: url("../assets/flag.svg"); }\n`);
-    await put("assets/flag.svg", `<svg xmlns="http://www.w3.org/2000/svg"><title>${label}</title></svg>\n`);
+    await put("styles/player-interface.css", `/* ${label} */ .chapter { background-image: url("../assets/portrait.jpg"); }\n`);
+    await cp(portraitSource(label), path.join(repo, "assets/portrait.jpg"));
     await commit(`release ${label}`);
   }
 
@@ -74,7 +78,7 @@ test("Pages serves the original resources of two cached entries alongside the cu
   await release("current", GAME_VERSION);
   await put("docs/private-plan.txt", "deployment notes only");
   await commit("documentation");
-  await put("assets/flag.svg", "uncommitted working copy");
+  await put("assets/portrait.jpg", "uncommitted working copy");
 
   const site = path.join(temporary, "pages");
   const result = await buildPages(site, { repositoryRoot: repo });
@@ -84,7 +88,8 @@ test("Pages serves the original resources of two cached entries alongside the cu
   assert.deepEqual((await readdir(path.join(site, "builds"))).sort(),
     [manifest.assetBase, ...manifest.retainedBuilds].map(base => path.basename(base)).sort());
   assert.ok((await readFile(path.join(site, "index.html"), "utf8")).includes(`./${manifest.assetBase}/src/app/bootstrap.js`));
-  assert.match(await readFile(path.join(site, manifest.assetBase, "assets/flag.svg"), "utf8"), /<title>current<\/title>/);
+  assert.deepEqual(await readFile(path.join(site, manifest.assetBase, "assets/portrait.jpg")),
+    await readFile(portraitSource("current")));
   assert.ok(manifest.files.every(file => ["index.html", ".nojekyll"].includes(file.path)
     || [manifest.assetBase, ...manifest.retainedBuilds].some(base =>
       ["src", "styles", "assets"].some(folder => file.path.startsWith(`${base}/${folder}/`)))));
@@ -95,7 +100,7 @@ test("Pages serves the original resources of two cached entries alongside the cu
     const base = old.manifest.assetBase;
     assert.deepEqual(manifest.files.filter(file => file.path.startsWith(base + "/")),
       old.manifest.files.filter(file => file.path.startsWith(base + "/")));
-    for (const file of [...entries, base + "/src/app/stage.js", base + "/assets/flag.svg"]) {
+    for (const file of [...entries, base + "/src/app/stage.js", base + "/assets/portrait.jpg"]) {
       assert.deepEqual(await readFile(path.join(site, file)), await readFile(path.join(old.dir, file)), file);
     }
   }

@@ -64,6 +64,7 @@ const THEME_SPECS = Object.freeze({
 });
 
 const PRELOAD_ASSET_IDS = Object.freeze([
+  AudioAssetId.TITLE_THEME,
   AudioAssetId.SWORD_CLASH,
   AudioAssetId.PLAYER_BOW,
   AudioAssetId.ENEMY_BOW,
@@ -214,7 +215,6 @@ export class AudioController {
   #enabled;
   #disposed;
   #backgroundSuspended;
-  #unlockPromise;
   #buffers;
   #loadingPromises;
   #sessions;
@@ -243,7 +243,6 @@ export class AudioController {
     this.#enabled = true;
     this.#disposed = false;
     this.#backgroundSuspended = false;
-    this.#unlockPromise = null;
     this.#buffers = new Map();
     this.#loadingPromises = new Map();
     this.#sessions = new Map();
@@ -277,21 +276,6 @@ export class AudioController {
 
   getDiagnostics() {
     return Object.freeze(this.#diagnostics.map((entry) => Object.freeze({ ...entry })));
-  }
-
-  async unlock() {
-    if (this.#disposed) {
-      return false;
-    }
-    if (this.#unlockPromise !== null) {
-      return this.#unlockPromise;
-    }
-    this.#unlockPromise = this.#unlockAudio();
-    try {
-      return await this.#unlockPromise;
-    } finally {
-      this.#unlockPromise = null;
-    }
   }
 
   setEnabled(enabled) {
@@ -489,6 +473,31 @@ export class AudioController {
     return true;
   }
 
+  playTitleConfirm() {
+    if (!this.#enabled || this.#context?.state !== "running" || this.#backgroundSuspended) {
+      return false;
+    }
+    const time = this.#context.currentTime;
+    const duration = 0.045;
+    const click = this.#context.createBufferSource();
+    const filter = this.#context.createBiquadFilter();
+    const gain = this.#context.createGain();
+    click.buffer = this.#noiseBuffer(duration);
+    filter.type = "bandpass";
+    filter.frequency.value = 1450;
+    filter.Q.value = 1.2;
+    gain.gain.setValueAtTime(0.24, time);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    click.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.#se);
+    click.start(time);
+    const tone = this.#createTone(510, duration, "triangle", 0.11, time);
+    tone.start(time);
+    tone.stop(time + duration + 0.03);
+    return true;
+  }
+
   createBattleSession() {
     invariant(!this.#disposed, "AUDIO_CONTROLLER_DISPOSED");
     const sessionId = `battle_audio_${this.#nextSessionId}`;
@@ -629,7 +638,8 @@ export class AudioController {
     }
   }
 
-  async #unlockAudio() {
+  async unlock() {
+    if (this.#disposed) return false;
     try {
       if (this.#context === null) {
         const context = this.#audioContextFactory();
@@ -641,9 +651,10 @@ export class AudioController {
       if (this.#context.state !== "running") {
         await this.#context.resume();
       }
+      if (this.#disposed || this.#backgroundSuspended) return false;
       setImmediateGain(this.#master, this.#enabled ? MASTER_GAIN_ON : MASTER_GAIN_OFF);
-      this.#preloadBattleAssets();
-      if (this.#enabled && this.#queuedThemeId !== null) {
+      this.#preloadAssets();
+      if (this.#enabled && this.#themePlayback === null && this.#queuedThemeId !== null) {
         this.#requestTheme(this.#queuedThemeId);
       }
       return true;
@@ -691,7 +702,7 @@ export class AudioController {
     this.#se.connect(this.#master);
   }
 
-  #preloadBattleAssets() {
+  #preloadAssets() {
     for (const assetId of PRELOAD_ASSET_IDS) {
       this.#ensureAsset(assetId).catch((error) => {
         this.#recordDiagnostic("PRELOAD", error, assetId);
@@ -1181,6 +1192,11 @@ export class AudioController {
       return;
     }
     const time = this.#context.currentTime + delay;
+    const oscillator = this.#createTone(frequency, duration, type, volume, time);
+    this.#startSessionSource(sessionId, handle, oscillator, time, time + duration + 0.03);
+  }
+
+  #createTone(frequency, duration, type, volume, time) {
     const oscillator = this.#context.createOscillator();
     const gainNode = this.#context.createGain();
     oscillator.type = type;
@@ -1190,13 +1206,7 @@ export class AudioController {
     gainNode.gain.exponentialRampToValueAtTime(0.0001, time + duration);
     oscillator.connect(gainNode);
     gainNode.connect(this.#se);
-    this.#startSessionSource(
-      sessionId,
-      handle,
-      oscillator,
-      time,
-      time + duration + 0.03
-    );
+    return oscillator;
   }
 
   #noiseBuffer(duration) {

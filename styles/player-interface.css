@@ -41,25 +41,29 @@ button:disabled{opacity:.55;cursor:default}
 .escape-flag .cloth{position:absolute;left:15%;top:4%;width:68%;height:42%;display:flex;align-items:center;justify-content:center;border:2px solid #6c241d;border-left:none;border-radius:0 5px 5px 0;color:#fff8df;background:linear-gradient(135deg,#d8a632,#9b2f28 72%);font-family:serif;font-size:calc(var(--cell)*.22);font-weight:1000;text-shadow:0 1px 2px #000}
 .command-dock{position:absolute;top:60px;left:6px;right:6px;z-index:48;max-height:calc(100% - 66px);overflow:auto;padding:6px;border:1px solid #9e8058;border-radius:12px;background:rgba(246,237,219,.985);box-shadow:0 8px 20px #2d1d0f45}
 .terrain-info{margin:0 0 6px;padding:7px 9px;border:1px solid #bca47e;border-radius:10px;background:#efe3cd;font-size:13px;white-space:pre-line}
-.selected-character{position:relative;display:block;min-height:62px;margin:0 0 6px;padding:7px 62px 7px 9px;border:1px solid #bca47e;border-radius:10px;background:#efe3cd}
+.selected-character{position:relative;display:block;min-height:62px;margin:0 0 6px;padding:7px 9px;border:1px solid #bca47e;border-radius:10px;background:#efe3cd;text-align:start;overflow-wrap:anywhere}
 .unit-summary{margin:0;padding:0;border:0;background:transparent;font-size:13px;line-height:1.5;white-space:pre-line;color:#3f3428}
-.selected-character:has(> .selected-portrait:not([hidden])) {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) auto;
-  justify-content: start;
-  gap: 0 10px;
-  padding-right: 9px;
-  text-align: end;
+.selected-unit-heading {
+  --portrait-width: 40px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #3f3428;
+}
+.selected-unit-heading:has(.selected-portrait:not([hidden])) #selectedUnitName {
+  /* Reserve space after the final character, including when the name wraps. */
+  padding-inline-end: calc(var(--portrait-width) + 10px);
 }
 .selected-portrait {
-  width: 40px;
+  width: var(--portrait-width);
   height: 48px;
   min-width: 0;
   border: 1px solid #8b6a40;
   border-radius: 6px;
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: center;
+}
+.selected-portrait:not([hidden]) {
+  display: inline-block;
+  margin-inline-start: calc(-1 * var(--portrait-width));
+  vertical-align: middle;
 }
 .command-toolbar,.tactic-buttons,.facing-buttons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0}
 .command-dock button{min-height:42px;padding:5px 3px;border:1px solid #493722;border-radius:9px;background:linear-gradient(#fffaf0,#dfcfb3);color:#493722;font-size:13px;font-weight:900}
@@ -72,7 +76,8 @@ button:disabled{opacity:.55;cursor:default}
 /* Liangshan landscape and lacquer panels. The existing card and list control the layout. */
 #stageSelectOverlay {
   --menu-gold: #c5aa72;
-  background: #d2bc92 url("../assets/screens/stage-selection-landscape.webp") center / cover no-repeat;
+  --liangshan-landscape: url("../assets/screens/stage-selection-landscape.webp");
+  background: #d2bc92 var(--liangshan-landscape) center / cover no-repeat;
   backdrop-filter: none;
 }
 #stageSelectOverlay .player-card {
@@ -127,7 +132,23 @@ button:disabled{opacity:.55;cursor:default}
   background: linear-gradient(115deg, #2e5048, #1e3d37);
   color: #fff4d4;
 }
-.stage-btn strong { display: block; font-size: 17px; }
+/* Chapter glyphs from Shippori Mincho B1 Bold. License: assets/fonts/Shippori-Mincho-OFL.txt */
+@font-face {
+  font-family: "Senki Chapter Mincho";
+  src: url("../assets/fonts/chapter-titles.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+.stage-btn strong {
+  display: block;
+  font-family: "Senki Chapter Mincho", "Yu Mincho", "Hiragino Mincho ProN", serif;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 22px;
+}
+@media (max-width: 340px) {
+  .stage-btn strong { letter-spacing: -.02em; }
+}
 .stage-btn small { font-size: 12px; line-height: 1.5; color: #f1ead8; }
 .stage-load-button {
   width: 100%;
@@ -142,6 +163,29 @@ button:disabled{opacity:.55;cursor:default}
 #stageSelectOverlay button:focus-visible { outline: 3px solid #9c482a; outline-offset: 2px; }
 @media (max-aspect-ratio: 1/1) {
   #stageSelectOverlay { background-position: 17% center; }
+}
+/* On narrow screens the dialog covers the shoreline outside it. Paint the
+   same scroll inside the existing heading area, with the fort beside the title. */
+@media (max-width: 700px) {
+  #stageSelectOverlay .player-card {
+    background: linear-gradient(to bottom, #f6ead0 165px, #f6ead066 280px, #f6ead029);
+  }
+  #stageSelectTitle { isolation: isolate; }
+  #stageSelectTitle::before {
+    inset: -14px -14px auto;
+    z-index: -1;
+    width: auto;
+    height: 99px;
+    border: 0;
+    background:
+      linear-gradient(to bottom, transparent 62%, #f6ead0 100%),
+      var(--liangshan-landscape) center 80% / cover no-repeat;
+  }
+  #stageSelectTitle::after { content: none; }
+  #stageSelectOverlay .stage-intro { position: relative; }
+  #stageSelectOverlay .stage-btn {
+    background: linear-gradient(105deg, rgb(23 52 45 / 90%), rgb(25 52 45 / 77%));
+  }
 }
 .main-button{width:100%;padding:10px}.player-card h3{margin:14px 0 4px;font-size:16px}.mission-card p{margin:4px 0 18px;line-height:1.6}
 .save-overlay{z-index:90}.save-slot-list{display:grid;grid-template-columns:1fr;gap:8px;max-height:55dvh;overflow:auto}.save-slot-row{padding:10px;border:1px solid #a58a65;border-radius:10px;background:#f4ead8;color:#281f16;text-align:left}.save-slot-summary{color:#5a4938}.save-slot-actions button,.persistence-toolbar button,.stage-info-actions button{background:linear-gradient(#fffaf0,#dfcfb3);color:#493722;font-size:12px}.save-slot-actions,.persistence-toolbar,.stage-info-actions{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
@@ -178,7 +222,7 @@ button:disabled{opacity:.55;cursor:default}
 .unit-detail-hint{text-align:center;font-size:12px;margin:14px 0 0;color:#705c40}
 .unit-token .unit-status{position:absolute;top:-12px;right:-13px;font:800 14px/1.2 sans-serif;padding:2px 4px;border-radius:8px;background:#fff7db;color:#7e398e;border:1px solid #77528d;z-index:4;text-shadow:none}
 .unit-token .unit-status[data-status="CONFUSED"]{top:auto;bottom:-10px;color:#654115;border-color:#96743c}
-#selectedUnitText,#selectedUnitPortrait,.cell{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#selectedUnitInfo,.cell{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .battle-info-body[data-kind="status"]{max-height:55dvh;overflow:auto;line-height:1.85}
 .info-overlay{align-items:flex-start;padding:max(66px,calc(env(safe-area-inset-top) + 56px)) 12px 12px;background:rgba(27,19,12,.24);backdrop-filter:none}
 .info-overlay .player-card{width:min(680px,100%);max-height:calc(100dvh - 86px);padding:14px;border:1px solid #4c3828;border-radius:16px;background:rgba(255,248,232,.985);text-align:left}

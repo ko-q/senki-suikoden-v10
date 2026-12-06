@@ -185,6 +185,8 @@ test("waiting-unit labels follow event state without hiding independent confusio
     const unit = stage.getUnit("infiltrator"); unit.setStatus("CONFUSED", 2); unit.setStatus("ILLUSION", 1);
     const before = createStageDigest(stage);
     renderer.render(stage, { ...view, selectedUnit: unit });
+    assert.equal(elements.selectedUnitName.textContent, `部隊情報：${unit.character.name}`);
+    assert.match(elements.selectedUnitInfo.attributes.get("aria-label"), /infiltrator。兵力[\s\S]*撹乱2・幻術1・潜入待機。クリック・長押し・Enter/);
     assert.match(elements.selectedUnitText.textContent, /撹乱2/); assert.match(elements.selectedUnitText.textContent, /幻術1/);
     assert.match(elements.selectedUnitText.textContent, /潜入待機/);
     renderer.render(stage, { ...view, selectedUnit: stage.getUnit("defector") });
@@ -268,7 +270,7 @@ test("BattleRenderer draws Stage and Preview without changing Domain", () => {
     assert.equal(elements.board.children.length, 3);
     assert.equal(elements.board.children[1].classList.has("is-destination"), true);
     assert.equal(elements.board.children[2].classList.has("is-target"), true);
-    assert.equal(elements.selectedUnitText.textContent.includes("actor"), true);
+    assert.equal(elements.selectedUnitName.textContent.includes("actor"), true);
     assert.equal(elements.waitButton.disabled, false);
     assert.equal(elements.endTurnButton.disabled, false);
     assert.equal(createStageDigest(stage), digestBefore);

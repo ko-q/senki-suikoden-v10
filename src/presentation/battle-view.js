@@ -52,6 +52,7 @@ export const BATTLE_VIEW_ELEMENT_IDS = Object.freeze({
   phaseValue: "phaseValue",
   resultEffectLayer: "resultEffectLayer",
   resetButton: "resetButton",
+  selectedUnitName: "selectedUnitName",
   selectedUnitText: "selectedUnitText",
   selectedUnitPortrait: "selectedUnitPortrait",
   tacticButton: "tacticButton",

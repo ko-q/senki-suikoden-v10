@@ -223,6 +223,7 @@ export function createFakeBattleElements() {
     phaseValue: new FakeElement(),
     resultEffectLayer: new FakeElement(),
     resetButton: new FakeElement(),
+    selectedUnitName: new FakeElement(),
     selectedUnitText: new FakeElement(),
     selectedUnitPortrait: new FakeElement(),
     tacticButton: new FakeElement(),

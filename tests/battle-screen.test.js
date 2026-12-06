@@ -919,7 +919,7 @@ test("an unmoved actor can switch to inspecting a finished or inactive ally with
       assert.equal(screen.mode, InteractionMode.UNIT_SELECTED);
       cell(x, 2).dispatch("click");
       assert.equal(screen.mode, InteractionMode.UNIT_SELECT);
-      assert.match(elements.selectedUnitText.textContent, new RegExp(stage.getUnit(id).character.name));
+      assert.match(elements.selectedUnitName.textContent, new RegExp(stage.getUnit(id).character.name));
       assert.match(elements.selectedUnitText.textContent, new RegExp(label));
       assert.equal(elements.selectedUnitInfo.hidden, false);
       assert.equal(elements.actionPanel.hidden, true);
@@ -929,7 +929,7 @@ test("an unmoved actor can switch to inspecting a finished or inactive ally with
     // No switching once a move is previewed.
     cell(0, 2).dispatch("click"); cell(0, 1).dispatch("click"); cell(4, 2).dispatch("click");
     assert.equal(screen.mode, InteractionMode.MOVE_PREVIEW);
-    assert.match(elements.selectedUnitText.textContent, new RegExp(stage.getUnit("actor").character.name));
+    assert.match(elements.selectedUnitName.textContent, new RegExp(stage.getUnit("actor").character.name));
     elements.resetButton.dispatch("click");
     assert.equal(createStageDigest(stage), before);
     assert.deepEqual(runtime.battleRandom.exportState(), random);
@@ -1058,7 +1058,7 @@ test("preview retargets at adjacent and distant cells, cancels at the origin, th
     cell(4, 0).dispatch("click");
     assert.equal(runtime.elements.commandDock.hidden, false);
     assert.equal(runtime.elements.actionPanel.hidden, true);
-    assert.match(runtime.elements.selectedUnitText.textContent, /enemy/);
+    assert.match(runtime.elements.selectedUnitName.textContent, /enemy/);
   } finally { runtime.screen.dispose(); runtime.controller.dispose(); await assert.rejects(completion, { name: "AbortError" }); restore(); }
 });
 
@@ -1566,11 +1566,11 @@ test("V9 target selection keeps the actor until Back, then permits another READY
     assert.equal(runtime.screen.mode, InteractionMode.BOW_TARGET_SELECT);
     runtime.elements.board.children[4].dispatch("click");
     assert.equal(runtime.screen.mode, InteractionMode.BOW_TARGET_SELECT);
-    assert.equal(runtime.elements.selectedUnitText.textContent.includes("actor"), true);
+    assert.equal(runtime.elements.selectedUnitName.textContent.includes("actor"), true);
     runtime.elements.resetButton.dispatch("click");
     runtime.elements.board.children[4].dispatch("click");
     assert.equal(runtime.screen.mode, InteractionMode.UNIT_SELECTED);
-    assert.equal(runtime.elements.selectedUnitText.textContent.includes("other"), true);
+    assert.equal(runtime.elements.selectedUnitName.textContent.includes("other"), true);
     assert.equal(runtime.elements.board.dataset.actionType, "");
     assert.equal(createStageDigest(stage), domainBefore);
     assert.deepEqual(runtime.battleRandom.exportState(), randomBefore);

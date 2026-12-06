@@ -8,7 +8,7 @@ import {
 export const V9_TITLE_SCREEN_TIMING = Object.freeze({
   WHITEOUT_AUDIO_MS: 2900,
   TITLE_THEME_MS: 6620,
-  READY_MS: 6770,
+  READY_MS: 8500,
   EXIT_MS: 460
 });
 
@@ -46,7 +46,7 @@ function safeInvoke(callback) {
 }
 
 /**
- * タイトル演出を自動再生し、演出後の入力で章選択に進む。
+ * タイトルを自動再生し、ロゴを表示してから章選択に進む。
  */
 export class TitleScreen {
   #elements;
@@ -56,13 +56,11 @@ export class TitleScreen {
   #onThunder;
   #onWhiteout;
   #onTitleTheme;
-  #onConfirm;
   #onStart;
   #timers;
   #started;
   #audioReady = false;
   #currentCue = null;
-  #ready;
   #closed;
   #disposed;
 
@@ -74,36 +72,28 @@ export class TitleScreen {
     onThunder = () => {},
     onWhiteout = () => {},
     onTitleTheme = () => {},
-    onConfirm = () => {},
     onStart
   }) {
     invariant(elements !== null && typeof elements === "object", "TITLE_SCREEN_ELEMENTS_REQUIRED");
     this.#elements = Object.freeze({
       background: requireElement(elements.background, "TITLE_SCREEN_BACKGROUND_INVALID"),
       logo: requireElement(elements.logo, "TITLE_SCREEN_LOGO_INVALID"),
-      prompt: requireElement(elements.prompt, "TITLE_SCREEN_PROMPT_INVALID"),
       root: requireElement(elements.root, "TITLE_SCREEN_ROOT_INVALID")
     });
     this.#assetUrls = requireScreenVisualAssetCatalog(assetUrls);
     this.#timing = normalizeTiming(timing);
-    for (const callback of [onPrepare, onThunder, onWhiteout, onTitleTheme, onConfirm, onStart]) {
+    for (const callback of [onPrepare, onThunder, onWhiteout, onTitleTheme, onStart]) {
       invariant(typeof callback === "function", "TITLE_SCREEN_CALLBACK_INVALID");
     }
     this.#onPrepare = onPrepare;
     this.#onThunder = onThunder;
     this.#onWhiteout = onWhiteout;
     this.#onTitleTheme = onTitleTheme;
-    this.#onConfirm = onConfirm;
     this.#onStart = onStart;
     this.#timers = new Set();
     this.#started = false;
-    this.#ready = false;
     this.#closed = false;
     this.#disposed = false;
-  }
-
-  get isReady() {
-    return this.#ready;
   }
 
   get isClosed() {
@@ -119,7 +109,6 @@ export class TitleScreen {
     this.#elements.root.hidden = false;
     this.#elements.root.classList.add("active");
     this.#elements.root.setAttribute("aria-hidden", "false");
-    this.#elements.prompt.setAttribute("aria-hidden", "false");
     this.#elements.root.addEventListener("click", this.#handleClick);
     this.#elements.root.addEventListener("keydown", this.#handleKeydown);
     this.#elements.root.focus?.({ preventScroll: true });
@@ -127,7 +116,7 @@ export class TitleScreen {
     this.#setCue(this.#onThunder);
     this.#schedule(this.#timing.WHITEOUT_AUDIO_MS, () => this.#setCue(this.#onWhiteout));
     this.#schedule(this.#timing.TITLE_THEME_MS, () => this.#setCue(this.#onTitleTheme));
-    this.#schedule(this.#timing.READY_MS, () => this.#setReady());
+    this.#schedule(this.#timing.READY_MS, () => this.#leave());
     this.#prepareAudio();
   }
 
@@ -166,40 +155,21 @@ export class TitleScreen {
     }
     // A pending autoplay request must not consume the first genuine gesture.
     this.#prepareAudio();
-    if (this.#ready) this.#leave();
   }
 
   #prepareAudio() {
     if (this.#audioReady) return;
     safeInvoke(this.#onPrepare).then(prepared => {
-      if (prepared === false || this.#audioReady || this.#disposed || this.#elements.root.hidden) return;
+      if (prepared === false || this.#audioReady || this.#disposed || this.#closed) return;
       this.#audioReady = true;
-      if (this.#closed) {
-        safeInvoke(this.#onConfirm);
-        return;
-      }
-      if (!this.#ready) {
-        this.#elements.prompt.setAttribute("aria-hidden", "true");
-        this.#elements.root.setAttribute("aria-label", "戦旗水滸伝。オープニング再生中");
-      }
       safeInvoke(this.#currentCue);
     });
   }
 
   #setCue(cue) {
-    // A slow audio device joins the current part of the opening, even after READY.
+    // Audio may join the current cue until the title starts fading out.
     this.#currentCue = cue;
     if (this.#audioReady) safeInvoke(cue);
-  }
-
-  #setReady() {
-    if (this.#disposed || this.#closed || this.#ready) {
-      return;
-    }
-    this.#ready = true;
-    this.#elements.root.classList.add("ready");
-    this.#elements.root.setAttribute("aria-label", "タップまたはEnterキーでステージ選択へ");
-    this.#elements.prompt.setAttribute("aria-hidden", "false");
   }
 
   #leave() {
@@ -207,7 +177,6 @@ export class TitleScreen {
       return;
     }
     this.#closed = true;
-    if (this.#audioReady) safeInvoke(this.#onConfirm);
     this.#elements.root.classList.add("leaving");
     this.#schedule(this.#timing.EXIT_MS, () => {
       if (this.#disposed) {

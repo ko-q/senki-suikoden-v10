@@ -46,7 +46,6 @@ const resultElements = {
 const titleElements = {
   background: document.querySelector("#titleBackground"),
   logo: document.querySelector("#titleLogo"),
-  prompt: document.querySelector("#titlePrompt"),
   root: document.querySelector("#titleScreen")
 };
 
@@ -107,8 +106,14 @@ const titleScreen = new TitleScreen({
   onThunder: () => audioController.playTitleThunder(),
   onWhiteout: () => audioController.playTitleWhiteoutHiss(),
   onTitleTheme: () => audioController.startTheme(AudioThemeId.TITLE),
-  onConfirm: () => audioController.playTitleConfirm(),
-  onStart: () => { playerShell.showStageSelection(); game.start({ autoStart: false }); }
+  onStart: () => {
+    playerShell.showStageSelection();
+    game.start({ autoStart: false });
+    const firstControl = persistenceElements.recoveryOverlay.hidden
+      ? document.querySelector("#stageSelectLoadButton")
+      : persistenceElements.resumeRecoveryButton;
+    firstControl.focus({ preventScroll: true });
+  }
 });
 titleScreen.start();
 
@@ -150,6 +155,15 @@ if (typeof globalThis.addEventListener === "function") {
 }
 
 if (typeof document.addEventListener === "function") {
+  // A native button click covers mouse, touch, and keyboard activation.
+  const enableMenuAudio = (event) => {
+    if (!titleElements.root.hidden || event.target === audioButton) return;
+    game.unlockAudio().then(unlocked => {
+      if (unlocked) document.removeEventListener("click", enableMenuAudio, true);
+      renderAudioButton();
+    });
+  };
+  document.addEventListener("click", enableMenuAudio, true);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       game.suspendAudio();

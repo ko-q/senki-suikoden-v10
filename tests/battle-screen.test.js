@@ -145,24 +145,20 @@ test("chapter two commands and hints follow current or preview position without 
     assert.equal(elements.tacticButton.disabled, false);
     assert.match(elements.instructionText.textContent, /突撃3\/3・撹乱Lv1 4\/4/);
     assert.match(elements.instructionText.textContent, /元のマスで仮移動取消、対象外のマスで選択解除/);
-    assert.equal(elements.pathButton.hidden, false);
-    assert.equal(elements.pathButton.disabled, false);
-    assert.equal(elements.pathButton.textContent, "経路 1/3");
-    elements.pathButton.dispatch("click");
-    assert.equal(elements.pathButton.textContent, "経路 2/3");
+    assert.match(elements.pathSummary.textContent, /経路 1\//);
+    cell(4, 10).dispatch("click");
+    const secondRoute = elements.pathSummary.textContent;
+    assert.match(secondRoute, /経路 2\//);
     elements.tacticButton.dispatch("click");
-    assert.equal(elements.pathButton.hidden, true);
-    assert.equal(elements.pathButton.disabled, true);
+    assert.equal(elements.pathSummary.hidden, true);
     elements.confusionLv1Button.dispatch("click");
-    elements.pathButton.dispatch("click");
-    assert.equal(elements.pathButton.textContent, "経路 2/3");
     assert.match(elements.instructionText.textContent, /対象：選択した敵1部隊。射程3・壁越し不可、消費1回/);
     assert.match(elements.instructionText.textContent, /残り4\/4回/);
     elements.resetButton.dispatch("click");
     assert.equal(screen.mode, InteractionMode.MOVE_PREVIEW);
-    assert.equal(elements.pathButton.textContent, "経路 2/3");
+    assert.equal(elements.pathSummary.textContent, secondRoute);
     elements.chargeButton.dispatch("click");
-    assert.equal(elements.pathButton.hidden, true);
+    assert.equal(elements.pathSummary.hidden, true);
     assert.match(elements.instructionText.textContent, /隣接する敵に大ダメージ/);
     assert.match(elements.instructionText.textContent, /残り3\/3回/);
     elements.resetButton.dispatch("click");
@@ -173,10 +169,9 @@ test("chapter two commands and hints follow current or preview position without 
     assert.equal(elements.tacticButton.disabled, true);
     assert.doesNotMatch(elements.instructionText.textContent, /使用可能/);
     cell(3, 12).dispatch("click"); cell(4, 10).dispatch("click");
-    assert.equal(elements.pathButton.hidden, false);
+    assert.equal(elements.pathSummary.hidden, false);
     elements.waitButton.dispatch("click");
-    assert.equal(elements.pathButton.hidden, true);
-    assert.equal(elements.pathButton.disabled, true);
+    assert.equal(elements.pathSummary.hidden, true);
   } finally { screen.dispose(); controller.dispose(); await completion.catch(() => {}); restore(); }
 });
 
@@ -799,12 +794,15 @@ test("chapter three offers and executes the full right-hand detour for Ruan Xiao
     elements.missionStartButton.dispatch("click");
     await waitUntil(() => isRenderedMode(runtime, InteractionMode.UNIT_SELECT), "CONVOY_READY");
     assert.deepEqual(controller.getCandidatePaths(actor, { x: 2, y: 12 }).map(path => path.map(p => p.toKey())),
-      [["2,13", "2,12"], right, ["2,13", "1,13", "1,12", "2,12"]]);
+      [["2,13", "2,12"], right]);
     cell(2, 14).dispatch("click");
     cell(2, 12).dispatch("click");
-    assert.equal(elements.pathButton.textContent, "経路 1/3");
-    elements.pathButton.dispatch("click");
-    assert.equal(elements.pathButton.textContent, "経路 2/3");
+    assert.match(elements.pathSummary.textContent, /経路 1\/2/);
+    cell(2, 12).dispatch("click");
+    assert.match(elements.pathSummary.textContent, /経路 2\/2/);
+    cell(2, 12).dispatch("click");
+    assert.match(elements.pathSummary.textContent, /経路 1\/2/);
+    cell(2, 12).dispatch("click");
     assert.equal(cell(3, 14).classList.has("is-path"), true);
     assert.equal(cell(2, 13).classList.has("is-path"), false);
     elements.waitButton.dispatch("click");
@@ -833,8 +831,8 @@ test("the player can choose a different path when the first path crosses a hidde
     elements.board.children[0].dispatch("click");
     elements.board.children[4].dispatch("click");
     assert.equal(elements.board.children[1].classList.has("is-path"), true);
-    assert.equal(elements.pathButton.textContent, "経路 1/2");
-    elements.pathButton.dispatch("click");
+    assert.match(elements.pathSummary.textContent, /経路 1\/2/);
+    elements.board.children[4].dispatch("click");
     assert.equal(elements.board.children[1].classList.has("is-path"), false);
     assert.equal(elements.board.children[3].classList.has("is-path"), true);
     assert.deepEqual(controller.createSaveSnapshot(), before);
@@ -1680,8 +1678,7 @@ test("the command dock keeps the chosen route while explaining invalid target an
     await waitUntil(() => isRenderedMode(runtime, InteractionMode.UNIT_SELECT), "BOW_HINT");
     const before = controller.createSaveSnapshot();
     tap(0, 1); tap(1, 1);
-    elements.pathButton.dispatch("click");
-    const chosen = elements.pathButton.textContent;
+    const chosen = elements.pathSummary.textContent;
     tap(1, 1);
     assert.match(elements.instructionText.textContent, /仮移動中/);
     elements.bowButton.dispatch("click");
@@ -1697,7 +1694,7 @@ test("the command dock keeps the chosen route while explaining invalid target an
     assert.equal(elements.commandDock.hidden, false);
     assert.equal(screen.mode, InteractionMode.BOW_TARGET_SELECT);
     elements.resetButton.dispatch("click");
-    assert.equal(elements.pathButton.textContent, chosen);
+    assert.equal(elements.pathSummary.textContent, chosen);
     elements.waitButton.dispatch("click");
     tap(4, 1);
     assert.match(elements.instructionText.textContent, /上下左右の隣のマスか、方角ボタン/);
@@ -2368,9 +2365,9 @@ test("cycling a movement preview shows the terrain cost of the chosen route", as
     elements.board.children[0].dispatch("click");
     elements.board.children[2].dispatch("click");
     assert.equal(elements.pathSummary.hidden, false);
-    assert.equal(elements.pathSummary.textContent, "2歩　消費移動力 2／5");
-    elements.pathButton.dispatch("click");
-    assert.equal(elements.pathSummary.textContent, "4歩　消費移動力 5／5");
+    assert.match(elements.pathSummary.textContent, /経路 1\/2.*2歩　消費移動力 2／5/);
+    elements.board.children[2].dispatch("click");
+    assert.match(elements.pathSummary.textContent, /経路 2\/2.*4歩　消費移動力 5／5/);
     const badge = elements.board.children[2].children.find(child => child.className === "move-cost");
     assert.equal(badge.textContent, "5");
     elements.resetButton.dispatch("click");

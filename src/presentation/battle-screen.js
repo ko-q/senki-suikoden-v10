@@ -118,7 +118,6 @@ export class BattleScreen {
       onEndTurnDecision: (accepted) => this.#handleEndTurnDecision(accepted),
       onFacing: (facing) => this.#handleFacing(facing),
       onNextDialogue: () => this.#handleNextDialogue(),
-      onPath: () => this.#handlePath(),
       onTacticMenu: () => this.#handleTacticMenu(),
       onWait: () => this.#handleWait(),
       onMissionStart: () => this.#finishMission()
@@ -215,8 +214,7 @@ export class BattleScreen {
         this.#executeNormalAttack(cell.occupant);
         return;
       } else if (this.#preview.destination.equals(position)) {
-        this.#renderer.showCommandInstruction(this.#instruction());
-        return;
+        this.#preview.nextPath();
       } else if (cell.occupant === null && this.#reachableByKey.has(position.toKey())) {
         this.#previewAt(position);
       } else {
@@ -306,20 +304,6 @@ export class BattleScreen {
       this.#clearSelection();
     }
     this.refresh();
-  }
-
-  #handlePath() {
-    if (!this.#canChangePath()) {
-      return;
-    }
-    this.#preview.nextPath();
-    this.#refreshActionQuery();
-    this.refresh();
-  }
-
-  #canChangePath() {
-    return !this.#isInputLocked() && this.#isBaseSelectionMode()
-      && this.#preview.paths.length > 1;
   }
 
   #handleTacticMenu() {
@@ -723,7 +707,6 @@ export class BattleScreen {
       inputLocked,
       canWait: this.#canWait(),
       canEndTurn: this.#canEndTurn(),
-      canChangePath: this.#canChangePath(),
       showPrimaryCommands: !inputLocked
         && this.#selectedUnit !== null
         && this.#isBaseSelectionMode(),

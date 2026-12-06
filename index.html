@@ -11,9 +11,9 @@
     <section
       id="titleScreen"
       class="title-screen active"
-      role="button"
-      tabindex="0"
-      aria-label="戦旗水滸伝。オープニング再生中。タップまたはEnterキーで音声を再生"
+      role="region"
+      tabindex="-1"
+      aria-label="戦旗水滸伝 オープニング"
       aria-hidden="false"
     >
       <div id="titleBackground" class="title-bg" aria-hidden="true"></div>
@@ -42,10 +42,6 @@
       <div class="title-license">
         Based on the classic novel “Shuihu Zhuan” / Tactical Story Prototype
         <span class="right-note">© 2026 Ochi-made Prototype</span>
-      </div>
-      <div id="titlePrompt" class="title-prompt" aria-hidden="false">
-        <span class="title-opening-label">音を出す<span class="sub">タップまたは Enter キー</span></span>
-        <span class="title-ready-label">TAP HERE TO START<span class="sub">Touch Here to Start</span></span>
       </div>
     </section>
 
@@ -97,7 +93,7 @@
                   <button id="facingNorthButton" type="button">北</button><button id="facingEastButton" type="button">東</button><button id="facingSouthButton" type="button">南</button><button id="facingWestButton" type="button">西</button>
                 </div>
               </div>
-              <div class="command-footer"><button id="resetButton" type="button" title="戻る（Esc）" aria-keyshortcuts="Escape">戻る</button><p id="instructionText" class="instruction" aria-live="polite" aria-atomic="true"></p><button id="pathButton" type="button" hidden>経路</button></div>
+              <div class="command-footer"><button id="resetButton" type="button" title="戻る（Esc）" aria-keyshortcuts="Escape">戻る</button><p id="instructionText" class="instruction" aria-live="polite" aria-atomic="true"></p></div>
               <p id="pathSummary" class="path-summary" aria-live="polite" hidden></p>
             </div>
             <div id="boardScroll" class="board-scroll">

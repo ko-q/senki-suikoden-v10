@@ -28,7 +28,6 @@ function bindNoopHandlers(renderer) {
     onEndTurn() {},
     onFacing() {},
     onNextDialogue() {},
-    onPath() {},
     onTacticMenu() {},
     onWait() {}
   });
@@ -436,7 +435,6 @@ test("BattleRenderer exposes projectile, charge and tactic controls from ViewSta
       onEndTurn() {},
       onFacing() {},
       onNextDialogue() {},
-      onPath() {},
       onTacticMenu() {
         tacticMenuCount += 1;
       },
@@ -515,7 +513,6 @@ test("BattleRenderer unbinds fixed controls and rendered cells idempotently", ()
       onEndTurn() {},
       onFacing() {},
       onNextDialogue() {},
-      onPath() {},
       onTacticMenu() {},
       onWait() {}
     });

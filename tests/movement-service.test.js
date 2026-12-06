@@ -4,6 +4,10 @@ import assert from "node:assert/strict";
 import { Position } from "../src/domain/position.js";
 import { HiddenTrap, HiddenTrapKind } from "../src/domain/hidden-trap.js";
 import { UnitAbility } from "../src/domain/terrain.js";
+import { createV9CharacterManager } from "../src/definitions/v9-characters.js";
+import { createV9CompatibleTerrainCatalog } from "../src/definitions/v9-compatible-terrain.js";
+import { createV9OpeningStageDefinition } from "../src/definitions/v9-opening-stages.js";
+import { StageFactory } from "../src/factories/stage-factory.js";
 import { MovementService } from "../src/services/movement-service.js";
 import { createStage, createStageDigest } from "../test-support/fixtures.js";
 
@@ -24,27 +28,37 @@ test("Movement query is deterministic, returns at most three paths and changes n
   const first = service.getCandidatePaths(unit, new Position(2, 1), stage);
   const second = service.getCandidatePaths(unit, new Position(2, 1), stage);
 
-  assert.equal(first.length, 3);
+  assert.equal(first.length, 2);
   assert.deepEqual(first.map(pathKeys), second.map(pathKeys));
   assert.deepEqual(pathKeys(first[0]), ["1,1", "2,1"]);
   assert.equal(createStageDigest(stage), before);
   assert.deepEqual(stage.map.getPosition(unit), new Position(0, 1));
 });
 
-test("An adjacent destination offers the direct path first and affordable simple detours", () => {
+test("An adjacent destination offers only the direct step", () => {
   const stage = createStage({ id: "adjacent_test", enemyPosition: { x: 2, y: 2 } });
   const unit = stage.getUnit("adjacent_test_player");
   const service = new MovementService();
 
   const paths = service.getCandidatePaths(unit, new Position(1, 1), stage);
 
-  assert.deepEqual(paths.map(pathKeys), [
-    ["1,1"],
-    ["0,0", "1,0", "1,1"],
-    ["0,2", "1,2", "1,1"]
-  ]);
+  assert.deepEqual(paths.map(pathKeys), [["1,1"]]);
   for (const path of paths) assert.equal(service.validatePath(unit, path, stage).valid, true);
   assert.deepEqual(service.getCandidatePaths(unit, new Position(1, 1), stage, 1), [paths[0]]);
+});
+
+test("Ruan Xiaoqi can reach the chapter three field directly or around the right, without redundant detours", () => {
+  const characters = createV9CharacterManager(), id = "birthday-convoy";
+  const stage = new StageFactory({ characterManager: characters, terrainCatalog: createV9CompatibleTerrainCatalog(),
+    definitions: [createV9OpeningStageDefinition(id, characters)] }).create(id);
+  const unit = stage.getUnit("ruan_xiaoqi"), service = new MovementService(), destination = new Position(2, 12);
+  const routes = service.getCandidatePaths(unit, destination, stage);
+  assert.deepEqual(stage.map.getPosition(unit), new Position(2, 14));
+  assert.deepEqual(routes.map(pathKeys), [
+    ["2,13", "2,12"],
+    ["3,14", "3,13", "3,12", "2,12"]
+  ]);
+  assert.deepEqual(routes.map(path => service.validatePath(unit, path, stage).cost), [2, 4]);
 });
 
 test("Routes give the same choices before a hidden trap is placed, while active and after it is spent", () => {

@@ -218,7 +218,6 @@ export function createFakeBattleElements() {
     instructionText: new FakeElement(),
     illusionButton: new FakeElement(),
     modeValue: new FakeElement(),
-    pathButton: new FakeElement(),
     pathSummary: new FakeElement(),
     phaseValue: new FakeElement(),
     resultEffectLayer: new FakeElement(),
@@ -301,7 +300,6 @@ export function createFakeTitleElements() {
   return {
     background: new FakeElement(),
     logo: new FakeElement(),
-    prompt: new FakeElement(),
     root: new FakeElement()
   };
 }

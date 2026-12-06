@@ -47,7 +47,6 @@ export const BATTLE_VIEW_ELEMENT_IDS = Object.freeze({
   instructionText: "instructionText",
   illusionButton: "illusionButton",
   modeValue: "modeValue",
-  pathButton: "pathButton",
   pathSummary: "pathSummary",
   phaseValue: "phaseValue",
   resultEffectLayer: "resultEffectLayer",

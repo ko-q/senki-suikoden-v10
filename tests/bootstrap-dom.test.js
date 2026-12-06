@@ -48,7 +48,6 @@ test("bootstrap opens all nine chapters, starts the selected v9 battle, and load
     ["#resultTitle", result.title],
     ["#titleBackground", title.background],
     ["#titleLogo", title.logo],
-    ["#titlePrompt", title.prompt],
     ["#titleScreen", title.root]
   ]);
   const previousDocument = globalThis.document;
@@ -78,10 +77,9 @@ test("bootstrap opens all nine chapters, starts the selected v9 battle, and load
     assert.equal(createdViews.length, 0);
     assert.equal(title.root.hidden, false);
     await waitUntil(() => title.root.classList.has("intro"), "TITLE_INTRO");
-    await waitUntil(() => title.root.classList.has("ready"), "TITLE_READY");
+    await waitUntil(() => playingLoop(), "TITLE_THEME");
     const titleTheme = playingLoop();
     assert.ok(titleTheme);
-    title.root.dispatch("click");
     await waitUntil(() => !shell.stageSelectOverlay.hidden, "STAGE_MENU");
     await flushAudioTasks();
     assert.ok(requestedAudio.some(url => url.endsWith("/stage-select-theme.ogg")));

@@ -200,7 +200,7 @@ export class MovementService {
       estimatedCost: lowerBounds.get(origin.toKey()),
       estimatedSteps: origin.manhattanDistanceTo(destination),
       sharedCells: 0,
-      visitedKeys: new Set([origin.toKey()])
+      blockedKeys: new Set([origin.toKey()])
     });
 
     while (queue.size > 0) {
@@ -210,9 +210,14 @@ export class MovementService {
         continue;
       }
 
-      for (const neighbor of this.#neighbors(current.position, stage)) {
+      const neighbors = this.#neighbors(current.position, stage);
+      // After stepping away, returning to any neighbor of this cell would
+      // introduce a shortcut: we could have stepped directly there instead.
+      const blockedAfterStep = new Set(current.blockedKeys);
+      for (const neighbor of neighbors) blockedAfterStep.add(neighbor.toKey());
+      for (const neighbor of neighbors) {
         const key = neighbor.toKey();
-        if (current.visitedKeys.has(key)) {
+        if (current.blockedKeys.has(key)) {
           continue;
         }
         const cell = stage.map.getCellAt(neighbor.x, neighbor.y);
@@ -228,8 +233,6 @@ export class MovementService {
         ) {
           continue;
         }
-        const nextVisitedKeys = new Set(current.visitedKeys);
-        nextVisitedKeys.add(key);
         queue.enqueue({
           position: neighbor,
           path: [...current.path, neighbor],
@@ -237,7 +240,7 @@ export class MovementService {
           estimatedCost: nextCost + lowerBound,
           estimatedSteps: current.path.length + 1 + neighbor.manhattanDistanceTo(destination),
           sharedCells: current.sharedCells + (previousVisits.get(key) ?? 0),
-          visitedKeys: nextVisitedKeys
+          blockedKeys: blockedAfterStep
         });
       }
     }

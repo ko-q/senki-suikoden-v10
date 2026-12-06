@@ -59,7 +59,6 @@ const REQUIRED_ELEMENT_KEYS = Object.freeze([
   "instructionText",
   "illusionButton",
   "modeValue",
-  "pathButton",
   "pathSummary",
   "phaseValue",
   "resetButton",
@@ -157,7 +156,6 @@ export class BattleRenderer {
     onEndTurnDecision = () => {},
     onFacing,
     onNextDialogue,
-    onPath,
     onTacticMenu,
     onWait,
     onMissionStart = () => {}
@@ -170,7 +168,6 @@ export class BattleRenderer {
       onEndTurn,
       onFacing,
       onNextDialogue,
-      onPath,
       onTacticMenu,
       onWait
     ]) {
@@ -183,7 +180,6 @@ export class BattleRenderer {
       onEndTurn,
       onFacing,
       onNextDialogue,
-      onPath,
       onTacticMenu,
       onWait
     };
@@ -251,7 +247,6 @@ export class BattleRenderer {
     for (const { key, type } of TACTIC_BUTTONS) {
       this.#listen(this.#elements[key], () => this.#handlers?.onAction(type));
     }
-    this.#listen(this.#elements.pathButton, () => this.#handlers?.onPath());
     this.#listen(this.#elements.waitButton, () => this.#handlers?.onWait());
     this.#listen(
       this.#elements.facingNorthButton,
@@ -608,15 +603,12 @@ export class BattleRenderer {
       : `${tactic} ${useText(selectedUnit, UnitUse.TACTIC)}${tactic === "撹乱" ? ` Lv${confusionLevel(selectedUnit)}` : ""}`;
     this.#elements.tacticButton.disabled = viewState.inputLocked || !tacticAvailable;
 
-    this.#elements.pathButton.disabled = !viewState.canChangePath;
-    this.#elements.pathButton.hidden = !viewState.canChangePath;
-    this.#elements.pathButton.textContent = viewState.candidatePaths.length === 0
-      ? "経路 0/0"
-      : `経路 ${viewState.selectedPathIndex + 1}/${viewState.candidatePaths.length}`;
+    const routeCount = viewState.candidatePaths.length;
+    const routeLabel = routeCount > 1 ? `経路 ${viewState.selectedPathIndex + 1}/${routeCount}（同じマスで切替）　` : "";
     const showPathSummary = viewState.mode === "MOVE_PREVIEW" && path.length > 0;
     this.#elements.pathSummary.hidden = !showPathSummary;
     this.#elements.pathSummary.textContent = showPathSummary
-      ? `${path.length}歩　消費移動力 ${viewState.previewCost}／${selectedUnit.move}`
+      ? `${routeLabel}${path.length}歩　消費移動力 ${viewState.previewCost}／${selectedUnit.move}`
       : "";
     this.#elements.resetButton.disabled = viewState.inputLocked
       || viewState.mode === "TACTIC_FACING_SELECT"

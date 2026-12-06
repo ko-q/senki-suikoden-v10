@@ -674,53 +674,48 @@ export class StageEventManager {
     this.#completedEventIds.add(event.id);
   }
 
-  resolveChain({
-    trigger,
-    stage,
-    payload = {},
-    afterEventCompleted = () => false
-  }) {
+  resolveNext({ trigger, stage, payload = {} }) {
     requireEnumValue(trigger, StageEventTrigger, "STAGE_EVENT_TRIGGER_INVALID");
     invariant(stage?.eventManager === this, "STAGE_EVENT_MANAGER_STAGE_MISMATCH");
     invariant(
       payload !== null && typeof payload === "object" && !Array.isArray(payload),
       "STAGE_EVENT_PAYLOAD_INVALID"
     );
+    const event = this.#findNextExecutable(trigger, stage, payload);
+    if (event === null) {
+      return null;
+    }
+    const result = normalizeEventResult(event.execute(stage, payload));
+    if (result.completed) {
+      this.markCompleted(event);
+    }
+    return Object.freeze({ event, result });
+  }
+
+  // Synchronous callers can still collect the whole checkpoint. The battle
+  // controller uses resolveNext so that each event can be shown in sequence.
+  resolveChain({ trigger, stage, payload = {}, afterEventCompleted = () => false }) {
     invariant(typeof afterEventCompleted === "function", "STAGE_EVENT_CALLBACK_INVALID");
 
     const completedEvents = [];
     const presentationRequests = [];
-    const attemptedWithoutCompletion = new Set();
     let interruptMovement = false;
     let stopped = false;
 
     while (!stopped) {
-      const event = this.#findNextExecutable(
-        trigger,
-        stage,
-        payload,
-        attemptedWithoutCompletion
-      );
-      if (event === null) {
+      const execution = this.resolveNext({ trigger, stage, payload });
+      if (execution === null) {
         break;
       }
-
-      const result = normalizeEventResult(event.execute(stage, payload));
-      if (!result.completed) {
-        attemptedWithoutCompletion.add(event);
-        continue;
-      }
-
-      this.markCompleted(event);
-      completedEvents.push(event);
+      const { event, result } = execution;
       presentationRequests.push(...result.presentationRequests);
       interruptMovement ||= result.interruptMovement;
-      attemptedWithoutCompletion.clear();
-
-      const shouldStop = afterEventCompleted(event, result) === true;
-      if (shouldStop) {
+      if (!result.completed) {
         stopped = true;
+        break;
       }
+      completedEvents.push(event);
+      stopped = afterEventCompleted(event, result) === true;
     }
 
     return Object.freeze({
@@ -749,12 +744,11 @@ export class StageEventManager {
       .map((event) => event.id));
   }
 
-  #findNextExecutable(trigger, stage, payload, attemptedWithoutCompletion) {
+  #findNextExecutable(trigger, stage, payload) {
     for (const event of this.#events) {
       if (
         !event.triggers.includes(trigger)
         || this.isCompleted(event)
-        || attemptedWithoutCompletion.has(event)
       ) {
         continue;
       }

@@ -12,6 +12,7 @@ import { BattleMapView } from "./battle-map-view.js";
 import { SelectionRingView } from "./selection-ring-view.js";
 import { TerrainInfoView, TERRAIN_NAMES } from "./terrain-info-view.js";
 import { BoardViewportLayout } from "./board-viewport-layout.js";
+import { BoardKeyboardNavigation } from "./board-keyboard-navigation.js";
 import { BattleKeyboardControls } from "./battle-keyboard-controls.js";
 import { TurnEndConfirmation } from "./turn-end-confirmation.js";
 import { DialogueView } from "./dialogue-view.js";
@@ -121,6 +122,7 @@ export class BattleRenderer {
   #selectionRing;
   #terrainInfo;
   #viewportLayout;
+  #boardNavigation;
   #openingPositioned = false;
   #visibleSelectionKey = null;
   #keyboard;
@@ -182,6 +184,11 @@ export class BattleRenderer {
       onWait
     };
     this.#handlersBound = true;
+    this.#boardNavigation = new BoardKeyboardNavigation(this.#elements.board,
+      position => this.#viewportLayout.keepCellVisible(position), new Map([
+        [this.#elements.dialogueNextButton, this.#elements.dialogueOverlay],
+        [this.#elements.missionStartButton, this.#elements.missionOverlay]
+      ]));
     this.#turnEndConfirmation = new TurnEndConfirmation(this.#elements, onEndTurnDecision);
     this.#keyboard = new BattleKeyboardControls({
       target: this.#keyboardTarget,
@@ -193,10 +200,13 @@ export class BattleRenderer {
     this.#detail = new UnitDetailView(this.#elements.unitDetailOverlay);
     this.#gesture = new LongPressGesture({
       canOpen: () => this.#canShowUnitDetail(),
-      open: (unit) => this.#showUnitDetail(unit), release: () => this.#detail.release()
+      open: ({ unit, position }) => this.#showUnitDetail(unit, false, position), release: () => this.#detail.release()
     });
     for (const element of [this.#elements.selectedUnitInfo]) {
-      this.#unitInfoBindings.push(this.#gesture.bind(element, () => this.#currentView?.selectedUnit));
+      this.#unitInfoBindings.push(this.#gesture.bind(element, () => {
+        const unit = this.#currentView?.selectedUnit;
+        return unit ? { unit } : null;
+      }));
       this.#listen(element, () => {
         if (!this.#gesture.consumeClick()) this.#showUnitDetail(this.#currentView?.selectedUnit, true);
       });
@@ -213,7 +223,11 @@ export class BattleRenderer {
     }
     this.#dialogueView = new DialogueView(this.#elements, () => this.#handlers?.onNextDialogue());
     if (this.#elements.missionStartButton) this.#missionDialog = new ContinueDialog({
-      root: this.#elements.missionOverlay, button: this.#elements.missionStartButton, onContinue: onMissionStart
+      root: this.#elements.missionOverlay, button: this.#elements.missionStartButton,
+      onContinue: (fromKeyboard) => {
+        if (fromKeyboard) this.#boardNavigation.focusWhenUnlocked();
+        onMissionStart();
+      }
     });
 
     this.#listen(this.#elements.resetButton, () => this.#handlers?.onClear());
@@ -262,6 +276,7 @@ export class BattleRenderer {
     }
     this.#clearBoardBindings();
     this.#keyboard?.dispose();
+    this.#boardNavigation.dispose();
     this.#turnEndConfirmation.dispose();
     for (const dispose of this.#unitInfoBindings) dispose();
     this.#unitInfoBindings = []; this.#gesture.cancel(); this.#detail.dispose();
@@ -298,10 +313,11 @@ export class BattleRenderer {
     this.#elements.turnValue.textContent = `${stage.turn}${turnLimit ? `/${turnLimit}` : ""}`;
     this.#elements.phaseValue.textContent = stage.phase === "PLAYER" ? "味方ターン" : "敵ターン";
     for (const [key, army, label] of [["playerCountText", stage.armyManager.playerArmy, "味方"], ["enemyCountText", stage.armyManager.enemyArmy, "敵"]]) {
-      if (this.#elements[key]) this.#elements[key].textContent = `${label} ${stage.unitOrder.filter((unit) => army.has(unit) && unit.hasTroops() && stage.map.getPosition(unit)).length}`;
+      if (this.#elements[key]) this.#elements[key].textContent = `${label} ${stage.countDeployedUnits(army)}`;
     }
-    this.#elements.instructionText.textContent = viewState.instruction;
+    this.showCommandInstruction(viewState.instruction);
     this.#mapView.render(stage);
+    const boardHadFocus = this.#boardNavigation.hasCellFocus();
     this.#renderBoard(stage, viewState);
     this.#selectionRing.render(stage, viewState);
     this.#renderSelectedUnit(viewState.selectedUnit, stage, viewState);
@@ -327,6 +343,7 @@ export class BattleRenderer {
       this.#visibleSelectionKey = selectionKey;
     }
     this.#turnEndConfirmation.render(viewState.turnEndConfirmation);
+    this.#boardNavigation.afterRender(stage, viewState, boardHadFocus);
   }
 
   renderPresentation(request) {
@@ -374,6 +391,12 @@ export class BattleRenderer {
     this.#elements.eventText.dataset.tone = "info";
   }
 
+  showCommandInstruction(text) {
+    if (this.#elements.instructionText.textContent !== text) {
+      this.#elements.instructionText.textContent = text;
+    }
+  }
+
   showError(text) {
     this.#elements.eventText.textContent = String(text);
     this.#elements.eventText.dataset.tone = "error";
@@ -384,6 +407,8 @@ export class BattleRenderer {
     const activeEscapes = escapes.filter(objective => objective.isActive(stage.eventManager));
     const selectedPath = viewState.candidatePaths[viewState.selectedPathIndex] ?? [];
     const pathKeys = new Set(selectedPath.map((position) => position.toKey()));
+    const showReachable = viewState.mode === "UNIT_SELECTED" || viewState.mode === "MOVE_PREVIEW";
+    const choosingFacing = viewState.mode === "WAIT_FACING_SELECT" || viewState.mode === "TACTIC_FACING_SELECT";
     const targetKeys = new Set(viewState.selectableTargets
       .map((unit) => stage.map.getPosition(unit))
       .filter((position) => position !== null)
@@ -391,6 +416,7 @@ export class BattleRenderer {
     const selectedPosition = viewState.selectedUnit === null
       ? null
       : stage.map.getPosition(viewState.selectedUnit);
+    const facingOrigin = viewState.previewDestination ?? selectedPosition;
 
     this.#clearBoardBindings();
     this.#elements.board.replaceChildren();
@@ -405,20 +431,25 @@ export class BattleRenderer {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "cell";
+        button.tabIndex = -1;
         button.dataset.x = String(x);
         button.dataset.y = String(y);
         button.dataset.terrain = cell.terrain.id;
         button.disabled = viewState.inputLocked;
         button.setAttribute("role", "gridcell");
-        const displayUnit = viewState.previewDestination?.equals(cell.position) ? viewState.selectedUnit
-          : viewState.previewDestination && cell.occupant === viewState.selectedUnit ? null : cell.occupant;
-        button.setAttribute("aria-label", this.#cellLabel(cell, stage, displayUnit));
+        const isDestination = viewState.previewDestination?.equals(cell.position);
+        const isOrigin = viewState.previewDestination && cell.occupant === viewState.selectedUnit;
+        const displayUnit = isDestination ? viewState.selectedUnit : cell.occupant;
+        const marker = isDestination ? " 仮移動先" : isOrigin ? " 移動元" : "";
+        button.setAttribute("aria-label", this.#cellLabel(cell, stage, displayUnit) + marker);
+        const cues = [];
 
-        if (viewState.mode === "UNIT_SELECTED" && viewState.reachableByKey.has(key)) {
+        if (showReachable && viewState.reachableByKey.has(key)) {
           button.classList.add("is-reachable");
           const cost = document.createElement("span");
           cost.className = "move-cost";
-          cost.textContent = String(viewState.reachableByKey.get(key));
+          cost.textContent = String(isDestination ? viewState.previewCost : viewState.reachableByKey.get(key));
+          cues.push(`移動可能、消費移動力${cost.textContent}`);
           button.append(cost);
         }
         if (pathKeys.has(key)) {
@@ -426,19 +457,24 @@ export class BattleRenderer {
         }
         if (targetKeys.has(key)) {
           button.classList.add("is-target");
+          cues.push("攻撃・計略の対象");
         }
-        if (viewState.previewDestination?.equals(cell.position)) {
+        if (isDestination) {
           button.classList.add("is-destination");
         }
         if (selectedPosition?.equals(cell.position)) {
           button.classList.add("is-origin");
           if (viewState.previewDestination) button.classList.add("has-preview");
         }
-        const facingOrigin = viewState.previewDestination ?? selectedPosition;
-        if (["MOVE_PREVIEW", "WAIT_FACING_SELECT", "TACTIC_FACING_SELECT"].includes(viewState.mode) && facingOrigin && Math.abs(x - facingOrigin.x) + Math.abs(y - facingOrigin.y) === 1 && !targetKeys.has(key)) button.classList.add("is-facing");
+        if (choosingFacing && facingOrigin?.manhattanDistanceTo(cell.position) === 1) {
+          button.classList.add("is-facing");
+          cues.push("向き指定");
+        }
         if (activeEscapes.some(objective => cell.position.manhattanDistanceTo(objective.destination) <= objective.radius)) {
           button.classList.add("escape-zone");
+          cues.push("脱出範囲");
         }
+        if (cues.length) button.setAttribute("aria-description", cues.join("。"));
         const escape = escapes.find(objective => objective.destination.equals(cell.position));
         if (escape) {
           // V9 keeps the flag visible as a landmark before the raid objective activates.
@@ -447,12 +483,10 @@ export class BattleRenderer {
           flag.setAttribute("aria-hidden", "true"); cloth.textContent = "脱";
           flag.append(pole, cloth); button.append(flag);
         }
-        if (viewState.previewDestination?.equals(cell.position) && viewState.selectedUnit) {
-          button.append(this.#createUnitToken(viewState.selectedUnit, stage, viewState.previewFacing));
-        } else if (cell.occupant !== null && !(viewState.previewDestination && cell.occupant === viewState.selectedUnit)) {
-          button.append(this.#createUnitToken(cell.occupant, stage));
+        if (displayUnit !== null) {
+          button.append(this.#createUnitToken(displayUnit, stage, isDestination ? viewState.previewFacing : null));
         }
-        this.#gestureBindings.push(this.#gesture.bind(button, () => displayUnit));
+        this.#gestureBindings.push(this.#gesture.bind(button, () => displayUnit ? { unit: displayUnit, position: cell.position } : null));
         const listener = () => { if (!this.#gesture.consumeClick() && !this.#detail.isOpen) this.#handlers?.onCell(cell.position); };
         button.addEventListener("click", listener);
         this.#boardBindings.push({ element: button, type: "click", listener });
@@ -472,11 +506,11 @@ export class BattleRenderer {
       && this.#elements.board.isConnected !== false && !this.#elements.board.closest?.("[hidden], [inert]");
   }
 
-  #showUnitDetail(unit, keyboard = false) {
+  #showUnitDetail(unit, keyboard = false, cellPosition = null) {
     if (!unit || !this.#canShowUnitDetail()) return;
-    const position = unit === this.#currentView.selectedUnit && this.#currentView.previewDestination
-      ? this.#currentView.previewDestination : this.#currentStage.map.getPosition(unit);
-    const facing = unit === this.#currentView.selectedUnit ? this.#currentView.previewFacing ?? unit.facing : unit.facing;
+    const preview = unit === this.#currentView.selectedUnit ? this.#currentView.previewDestination : null;
+    const position = cellPosition ?? preview ?? this.#currentStage.map.getPosition(unit);
+    const facing = preview?.equals(position) ? this.#currentView.previewFacing ?? unit.facing : unit.facing;
     this.#detail.show(unit, this.#currentStage, position, { keyboard, facing });
   }
 
@@ -569,9 +603,11 @@ export class BattleRenderer {
     this.#elements.pathButton.textContent = viewState.candidatePaths.length === 0
       ? "経路 0/0"
       : `経路 ${viewState.selectedPathIndex + 1}/${viewState.candidatePaths.length}`;
-    this.#elements.pathSummary.textContent = path.length === 0
-      ? "No movement path"
-      : `${path.length} steps · cost ${viewState.previewCost}`;
+    const showPathSummary = viewState.mode === "MOVE_PREVIEW" && path.length > 0;
+    this.#elements.pathSummary.hidden = !showPathSummary;
+    this.#elements.pathSummary.textContent = showPathSummary
+      ? `${path.length}歩　消費移動力 ${viewState.previewCost}／${selectedUnit.move}`
+      : "";
     this.#elements.resetButton.disabled = viewState.inputLocked
       || viewState.mode === "TACTIC_FACING_SELECT"
       || (viewState.selectedUnit === null && !viewState.selectionPosition);

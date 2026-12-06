@@ -260,12 +260,15 @@ function deepFreeze(value) {
 export class SaveCodec {
   validateShape(document) {
     requirePlainObject(document, "SAVE_DOCUMENT_INVALID");
-    requireExactKeys(document, DOCUMENT_KEYS, "SAVE_DOCUMENT_FIELDS_INVALID");
+    // A future format can have different fields. Recognize its version before
+    // deciding that its layout is a damaged current-format document.
+    invariant(Number.isInteger(document.saveFormatVersion), "SAVE_DOCUMENT_FIELDS_INVALID");
     invariant(
       document.saveFormatVersion === SAVE_FORMAT_VERSION,
       "SAVE_FORMAT_UNSUPPORTED",
       { saveFormatVersion: document.saveFormatVersion }
     );
+    requireExactKeys(document, DOCUMENT_KEYS, "SAVE_DOCUMENT_FIELDS_INVALID");
     requireNonEmptyString(document.gameVersion, "SAVE_GAME_VERSION_INVALID");
     requireNonEmptyString(document.contentRevision, "SAVE_CONTENT_REVISION_INVALID");
     requireEnumLiteral(document.saveKind, SAVE_KINDS, "SAVE_KIND_INVALID");
@@ -282,13 +285,17 @@ export class SaveCodec {
     return JSON.stringify(document);
   }
 
-  decode(raw) {
+  decode(raw, { expectedContentRevision = null } = {}) {
     invariant(typeof raw === "string", "SAVE_RAW_INVALID");
     let document;
     try {
       document = JSON.parse(raw);
     } catch (error) {
       invariant(false, "SAVE_JSON_INVALID", { message: error?.message });
+    }
+    if (expectedContentRevision !== null && typeof document?.contentRevision === "string"
+      && document.contentRevision.length > 0) {
+      invariant(document.contentRevision === expectedContentRevision, "SAVE_CONTENT_REVISION_MISMATCH");
     }
     this.validateShape(document);
     return deepFreeze(document);

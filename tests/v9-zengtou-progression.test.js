@@ -108,7 +108,18 @@ test("ninth chapter preserves simultaneous defection and relief across saves bef
     const movementService = new MovementService(), combatService = new CombatService(), tacticService = new TacticService();
     const controller = new BattleController({ stage, battleRandom, movementService, combatService, tacticService,
       statusService: new StatusService(), aiService: new AIService({ battleRandom, movementService, combatService, tacticService }),
-      presentationPort: { async present(request) { requests.push(request); } } });
+      presentationPort: { async present(request) {
+        requests.push(request);
+        const dialogueId = request.dialogue?.id;
+        if (dialogueId === `${id}_defection` || dialogueId === `${id}_relief`) {
+          const reliefHasArrived = dialogueId === `${id}_relief`;
+          assert.equal(stage.armyManager.getAffiliation(stage.getUnit("yu_baosi")), "PLAYER");
+          assert.equal(stage.eventManager.isCompleted(`${id}_relief`), reliefHasArrived);
+          for (const unitId of rescuers) {
+            assert.equal(stage.map.getPosition(stage.getUnit(unitId)) !== null, reliefHasArrived);
+          }
+        }
+      } } });
     const completion = prepared ? controller.resumeLoadedBattle() : controller.startNewBattle(); completion.catch(() => {});
     try {
       for (let n = 0; n < 200 && !controller.isStableForSave(); n++) await new Promise(setImmediate);

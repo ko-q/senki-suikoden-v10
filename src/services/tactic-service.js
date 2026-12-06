@@ -5,7 +5,6 @@ import { Position } from "../domain/position.js";
 import { Stage } from "../domain/stage.js";
 import { Facing, Unit, UnitStatus } from "../domain/unit.js";
 import { UnitAbility, UnitUse } from "../domain/unit-ability.js";
-import { getConfusionLevel } from "../domain/unit-capabilities.js";
 import {
   directionBetween,
   getLivingUnitsInOrder,
@@ -22,6 +21,22 @@ const RANDOM_FACINGS = Object.freeze([
   Facing.SOUTH,
   Facing.WEST
 ]);
+
+// Concrete rules shared by queries and execution; no level-number interpretation.
+const CONFUSION_RULES = Object.freeze({
+  [ActionType.CONFUSION_LV1]: Object.freeze({
+    radius: 0, useCost: 1,
+    abilities: Object.freeze([UnitAbility.CONFUSION_LEVEL_1, UnitAbility.CONFUSION_LEVEL_2, UnitAbility.CONFUSION_LEVEL_3])
+  }),
+  [ActionType.CONFUSION_LV2]: Object.freeze({
+    radius: 1, useCost: 2,
+    abilities: Object.freeze([UnitAbility.CONFUSION_LEVEL_2, UnitAbility.CONFUSION_LEVEL_3])
+  }),
+  [ActionType.CONFUSION_LV3]: Object.freeze({
+    radius: 2, useCost: 3,
+    abilities: Object.freeze([UnitAbility.CONFUSION_LEVEL_3])
+  })
+});
 
 // v9.7.75の知略差補正値。計算式の近似へ置き換えず、同じ整数値を保持する。
 const STRATEGY_INTELLIGENCE_DIFF_ADJUSTMENT_LUT = Object.freeze([
@@ -143,11 +158,10 @@ export class TacticService {
       return true;
     }
 
-    const level = this.#levelFor(type);
-    if (level === 1) {
+    if (type === ActionType.CONFUSION_LV1) {
       return this.#canImproveConfusion(target);
     }
-    return this.#confusionTargets(actor, target, level, actorPosition, stage).length > 0;
+    return this.#confusionTargets(actor, target, CONFUSION_RULES[type].radius, actorPosition, stage).length > 0;
   }
 
   estimate(request, stage, actionQueryContext = null) {
@@ -197,17 +211,74 @@ export class TacticService {
     });
   }
 
-  execute(request, stage, battleRandom) {
+  executeConfusionLv1(actor, target, stage, battleRandom) {
+    return this.#executeConfusion(
+      { type: ActionType.CONFUSION_LV1, actor, target }, stage, battleRandom,
+      CONFUSION_RULES[ActionType.CONFUSION_LV1]
+    );
+  }
+
+  executeConfusionLv2(actor, target, stage, battleRandom) {
+    return this.#executeConfusion(
+      { type: ActionType.CONFUSION_LV2, actor, target }, stage, battleRandom,
+      CONFUSION_RULES[ActionType.CONFUSION_LV2]
+    );
+  }
+
+  executeConfusionLv3(actor, target, stage, battleRandom) {
+    return this.#executeConfusion(
+      { type: ActionType.CONFUSION_LV3, actor, target }, stage, battleRandom,
+      CONFUSION_RULES[ActionType.CONFUSION_LV3]
+    );
+  }
+
+  executeIllusion(actor, target, stage, battleRandom) {
+    const request = { type: ActionType.ILLUSION, actor, target };
+    const randomStateBefore = this.#validateExecution(request, stage, battleRandom);
+    return this.#executeStatus(request, stage, battleRandom, randomStateBefore, {
+      targets: [target], useCost: 1, statusType: UnitStatus.ILLUSION,
+      effectiveIntelligence: 100, turnActorTowardTarget: true
+    });
+  }
+
+  executeWideIllusion(actor, stage, battleRandom) {
+    const request = { type: ActionType.WIDE_ILLUSION, actor, target: actor };
+    const randomStateBefore = this.#validateExecution(request, stage, battleRandom);
+    return this.#executeStatus(request, stage, battleRandom, randomStateBefore, {
+      targets: this.#wideIllusionTargets(actor, stage.map.getPosition(actor), stage),
+      useCost: 0, statusType: UnitStatus.ILLUSION,
+      effectiveIntelligence: 100, turnActorTowardTarget: false
+    });
+  }
+
+  executeFire(actor, target, stage, battleRandom) {
+    const request = { type: ActionType.FIRE, actor, target };
+    const randomStateBefore = this.#validateExecution(request, stage, battleRandom);
+    return this.#executeElemental(request, stage, battleRandom, randomStateBefore);
+  }
+
+  executeWater(actor, target, stage, battleRandom) {
+    const request = { type: ActionType.WATER, actor, target };
+    const randomStateBefore = this.#validateExecution(request, stage, battleRandom);
+    return this.#executeElemental(request, stage, battleRandom, randomStateBefore);
+  }
+
+  #validateExecution(request, stage, battleRandom) {
     requireRequest(request);
     invariant(stage instanceof Stage, "TACTIC_STAGE_REQUIRED");
     invariant(battleRandom instanceof BattleRandom, "TACTIC_RANDOM_REQUIRED");
     invariant(this.canExecute(request, stage), "TACTIC_ACTION_INVALID");
+    return battleRandom.exportState();
+  }
 
-    const randomStateBefore = battleRandom.exportState();
-    if (this.#isElemental(request.type)) {
-      return this.#executeElemental(request, stage, battleRandom, randomStateBefore);
-    }
-    return this.#executeStatus(request, stage, battleRandom, randomStateBefore);
+  #executeConfusion(request, stage, battleRandom, rules) {
+    const randomStateBefore = this.#validateExecution(request, stage, battleRandom);
+    const { actor, target } = request;
+    return this.#executeStatus(request, stage, battleRandom, randomStateBefore, {
+      targets: this.#confusionTargets(actor, target, rules.radius, stage.map.getPosition(actor), stage),
+      useCost: rules.useCost, statusType: UnitStatus.CONFUSED,
+      effectiveIntelligence: actor.character.intelligence, turnActorTowardTarget: true
+    });
   }
 
   strategySuccessChance(userIntelligence, targetIntelligence) {
@@ -220,18 +291,16 @@ export class TacticService {
     return Math.max(3, Math.min(98, 20 + signedAdjustment));
   }
 
-  #executeStatus(request, stage, battleRandom, randomStateBefore) {
+  #executeStatus(request, stage, battleRandom, randomStateBefore, {
+    targets, useCost, statusType, effectiveIntelligence, turnActorTowardTarget
+  }) {
     const { type, actor, target } = request;
     const actorPosition = stage.map.getPosition(actor);
     const targetPosition = type === ActionType.WIDE_ILLUSION
       ? actorPosition
       : stage.map.getPosition(target);
     const actorFacingBefore = actor.facing;
-    const useCost = this.#useCost(type);
     const useBefore = useCost === 0 ? null : remainingUse(actor);
-    const statusType = this.#isIllusion(type) ? UnitStatus.ILLUSION : UnitStatus.CONFUSED;
-    const effectiveIntelligence = this.#isIllusion(type) ? 100 : actor.character.intelligence;
-    const targets = this.#statusTargets(request, actorPosition, stage);
     const plans = [];
 
     for (const affected of targets) {
@@ -276,7 +345,7 @@ export class TacticService {
       });
     }
 
-    if (type !== ActionType.WIDE_ILLUSION) {
+    if (turnActorTowardTarget) {
       actor.setFacing(directionBetween(actorPosition, targetPosition));
     }
     if (useCost > 0) {
@@ -320,7 +389,6 @@ export class TacticService {
       type,
       actor,
       target,
-      level: this.#levelFor(type),
       actorPosition: copyPosition(actorPosition),
       targetPosition: copyPosition(targetPosition),
       actorFacing: Object.freeze({ before: actorFacingBefore, after: actor.facing }),
@@ -434,7 +502,6 @@ export class TacticService {
       type,
       actor,
       target,
-      level: 1,
       actorPosition: copyPosition(actorPosition),
       targetPosition: copyPosition(targetPosition),
       actorFacing: Object.freeze({ before: actorFacingBefore, after: actor.facing }),
@@ -481,30 +548,14 @@ export class TacticService {
     if (actionType === ActionType.WATER) {
       return actor.hasAbility(UnitAbility.WATER_TACTIC);
     }
-    return getConfusionLevel(actor) >= this.#levelFor(actionType);
-  }
-
-  #levelFor(actionType) {
-    if (actionType === ActionType.CONFUSION_LV2) {
-      return 2;
-    }
-    if (actionType === ActionType.CONFUSION_LV3) {
-      return 3;
-    }
-    return 1;
+    return CONFUSION_RULES[actionType].abilities.some((ability) => actor.hasAbility(ability));
   }
 
   #useCost(actionType) {
     if (actionType === ActionType.WIDE_ILLUSION) {
       return 0;
     }
-    if (actionType === ActionType.CONFUSION_LV2) {
-      return 2;
-    }
-    if (actionType === ActionType.CONFUSION_LV3) {
-      return 3;
-    }
-    return 1;
+    return CONFUSION_RULES[actionType]?.useCost ?? 1;
   }
 
   #isIllusion(actionType) {
@@ -536,15 +587,14 @@ export class TacticService {
     return this.#confusionTargets(
       request.actor,
       request.target,
-      this.#levelFor(request.type),
+      CONFUSION_RULES[request.type].radius,
       actorPosition,
       stage
     );
   }
 
-  #confusionTargets(actor, center, level, actorPosition, stage) {
+  #confusionTargets(actor, center, radius, actorPosition, stage) {
     const centerPosition = stage.map.getPosition(center);
-    const radius = Math.max(0, level - 1);
     return getLivingUnitsInOrder(stage).filter((target) => {
       const targetPosition = stage.map.getPosition(target);
       return stage.armyManager.areEnemies(actor, target)

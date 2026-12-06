@@ -88,6 +88,29 @@ test("SaveService restores all dynamic state into a new Stage", () => {
   assert.equal(Object.isFrozen(prepared.document), true);
 });
 
+for (const previousVersion of ["10.0.0-dev.49", "10.0.0-dev.50"]) {
+test(`${previousVersion} format-six saves resume under the refactored game without changing stored data`, () => {
+  const fixture = createPopulatedSaveBattle();
+  const runtime = createSaveRuntime({ stageFactory: fixture.stageFactory });
+  const saved = runtime.service.saveBattle({ slotId: "manual_01", saveKind: SaveKind.MANUAL, battle: fixture.battle });
+  assert.equal(saved.ok, true);
+  const previousDocument = { ...saved.document, gameVersion: previousVersion };
+  const previousRaw = runtime.codec.encode(previousDocument);
+  const primaryKey = runtime.repository.slotKeys("manual_01").primary;
+  runtime.storage.setItem(primaryKey, previousRaw);
+  const inspection = runtime.service.inspectSlot("manual_01", SaveKind.MANUAL);
+  assert.equal(inspection.status, "occupied");
+  const prepared = runtime.service.prepareLoad({ slotId: "manual_01", saveKind: SaveKind.MANUAL, guard: inspection.guard });
+  assert.equal(prepared.document.saveFormatVersion, 6);
+  assert.equal(prepared.document.gameVersion, previousVersion);
+  assert.equal(createStageDigest(prepared.stage), createStageDigest(fixture.stage));
+  assert.deepEqual(prepared.randomState, fixture.battleRandom.exportState());
+  assert.deepEqual(trapDigest(prepared.stage), trapDigest(fixture.stage));
+  assert.equal(prepared.resumeContext.kind, BattleResumeKind.TACTIC_FACING_SELECT);
+  assert.equal(runtime.storage.getItem(primaryKey), previousRaw);
+});
+}
+
 test("SaveService uses a valid temporary or backup candidate without mutating it", () => {
   const fixture = createPopulatedSaveBattle();
   const temporaryRuntime = createSaveRuntime({ stageFactory: fixture.stageFactory });
@@ -294,6 +317,37 @@ test("SaveService loads but never repairs over a newer incompatible generation",
     slotId: "manual_01"
   });
   assert.equal(runtime.storage.getItem(keys.primary), incompatibleRaw);
+});
+
+test("future generations survive manual writes, recovery checkpoints and battle completion", async () => {
+  const fixture = createPopulatedSaveBattle();
+  for (const source of ["primary", "temporary", "backup"]) {
+    for (const saveKind of [SaveKind.MANUAL, SaveKind.RECOVERY]) {
+      const runtime = createSaveRuntime({ stageFactory: fixture.stageFactory });
+      const slotId = saveKind === SaveKind.RECOVERY ? "recovery" : "manual_01";
+      const input = { slotId, saveKind, battle: fixture.battle };
+      const { document } = runtime.service.saveBattle(input);
+      const keys = runtime.repository.slotKeys(slotId);
+      runtime.storage.setItem(keys.backup, runtime.storage.getItem(keys.primary));
+      const future = source === "temporary"
+        ? { ...document, saveFormatVersion: 7, newHeader: true }
+        : { ...document, contentRevision: "future-chapter-layout" };
+      runtime.storage.setItem(keys[source], JSON.stringify(future));
+      const before = runtime.repository.readSlot(slotId);
+      const selection = runtime.service.inspectSlot(slotId, saveKind);
+      assert.ok(runtime.service.prepareLoad({ slotId, saveKind, guard: selection.guard }));
+      const write = saveKind === SaveKind.RECOVERY
+        ? await runtime.service.enqueueRecoverySave(fixture.battle)
+        : runtime.service.saveBattle(input);
+      assert.equal(write.status, "protected", source);
+      if (saveKind === SaveKind.RECOVERY) {
+        assert.equal((await runtime.service.enqueueRecoveryDelete()).status, "protected");
+      }
+      assert.deepEqual(runtime.repository.readSlot(slotId), before);
+      assert.equal(selection.writeProtected, true);
+      assert.equal(runtime.service.deleteSlot({ slotId, guard: selection.guard }).ok, true);
+    }
+  }
 });
 
 test("recovery checkpoints are serialized in enqueue order and revisions cannot overtake", async () => {

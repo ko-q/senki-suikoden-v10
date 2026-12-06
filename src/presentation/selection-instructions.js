@@ -1,5 +1,20 @@
 import { ActionType } from "../core/action-request.js";
 import { UnitAbility, UnitUse } from "../domain/unit-ability.js";
+import { hasClearLineOfSight } from "../services/action-targeting-rules.js";
+
+// Eligibility comes from the command port; explain the clicked cell only after it was rejected.
+export function invalidTargetInstruction(stage, actor, cell, previewDestination, actionType) {
+  const prompt = "赤い印の敵を選んでください。";
+  if (!cell.occupant) return `このマスには敵がいません。${prompt}`;
+  const name = cell.occupant.character.name;
+  if (!stage.armyManager.areEnemies(actor, cell.occupant)) return `${name}は味方です。${prompt}`;
+  const origin = previewDestination ?? stage.map.getPosition(actor);
+  if (!hasClearLineOfSight(stage, origin, cell.position)) {
+    return `${name}との間に城壁があります。${prompt}`;
+  }
+  const distance = origin.manhattanDistanceTo(cell.position);
+  return `${name}（${previewDestination ? "仮移動先" : "現在地"}から${distance}マス）は対象外です。${targetInstruction(actor, actionType)}`;
+}
 
 /** V9-style targeting help; descriptions follow the implemented V10 rules. */
 export function targetInstruction(unit, actionType) {
@@ -45,7 +60,7 @@ export function selectionInstruction(unit, availableActions, preview = false) {
   }
   const skills = names.length ? ` 使用可能：${names.join("・")}。` : "";
   const attack = actions.has(ActionType.NORMAL_ATTACK) ? "赤丸の敵を直接攻撃できます。" : "";
-  if (preview) return `${attack}${skills} 黄色い方向枠を選ぶと、その方向を向いて行動を終了します。敵の方向へ攻撃せず向きたい場合は「待機」を選んでください。`.trim();
+  if (preview) return `仮移動中。青丸で移動先を変更、元のマスで取消。「待機」で向きを決めます。${attack}${skills}`;
   return attack
     ? `${attack}${skills} 移動、または「待機」でその場の方向転換も選べます。`
     : `移動先を選べます。${skills} 移動せず向きだけ変える場合は「待機」を選べます。`;

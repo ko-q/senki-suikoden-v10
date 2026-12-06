@@ -15,7 +15,7 @@ import { Stage, StagePhase } from "../domain/stage.js";
 import { Facing, UnitActionState } from "../domain/unit.js";
 import { BattleEffectManager } from "./battle-effect-manager.js";
 import { MovePreviewState } from "./move-preview-state.js";
-import { selectionInstruction, targetInstruction } from "./selection-instructions.js";
+import { invalidTargetInstruction, selectionInstruction, targetInstruction } from "./selection-instructions.js";
 import { BattleRenderer } from "./battle-renderer.js";
 import { DialogueController } from "./dialogue-controller.js";
 import { directionBetween } from "../services/action-targeting-rules.js";
@@ -50,6 +50,9 @@ const TARGET_MODE_BY_ACTION_TYPE = Object.freeze({
   [ActionType.WATER]: InteractionMode.WATER_TARGET_SELECT
 });
 const TARGET_SELECT_MODE_SET = new Set(Object.values(TARGET_MODE_BY_ACTION_TYPE));
+const ACTION_TYPE_BY_TARGET_MODE = Object.freeze(Object.fromEntries(
+  Object.entries(TARGET_MODE_BY_ACTION_TYPE).map(([actionType, mode]) => [mode, actionType])
+));
 
 function createAbortError() {
   const error = new Error("BATTLE_SCREEN_ABORTED");
@@ -74,7 +77,6 @@ export class BattleScreen {
   #reachableByKey;
   #preview = new MovePreviewState();
   #availableActions;
-  #selectedActionType;
   #selectableTargets;
   #commandPending;
   #dialoguePending;
@@ -103,7 +105,6 @@ export class BattleScreen {
     this.#reachableByKey = new Map();
     this.#preview.clear();
     this.#availableActions = [];
-    this.#selectedActionType = null;
     this.#selectableTargets = [];
     this.#commandPending = false;
     this.#dialoguePending = null;
@@ -197,30 +198,47 @@ export class BattleScreen {
     if (cell === null) {
       return;
     }
-    // Preview stays in the presentation layer until a final command commits it.
-    if (this.#selectedUnit !== null && [InteractionMode.WAIT_FACING_SELECT, InteractionMode.TACTIC_FACING_SELECT, InteractionMode.MOVE_PREVIEW].includes(this.#mode)) {
+    if (this.#mode === InteractionMode.WAIT_FACING_SELECT || this.#mode === InteractionMode.TACTIC_FACING_SELECT) {
       const origin = this.#preview.destination ?? this.#stage.map.getPosition(this.#selectedUnit);
       const dx = position.x - origin.x, dy = position.y - origin.y;
-      const normalAttack = this.#mode === InteractionMode.MOVE_PREVIEW && this.#selectableTargets.includes(cell.occupant);
-      if (!normalAttack && Math.abs(dx) + Math.abs(dy) === 1) {
-        if (this.#mode === InteractionMode.MOVE_PREVIEW) this.#mode = InteractionMode.WAIT_FACING_SELECT;
+      if (Math.abs(dx) + Math.abs(dy) === 1) {
         this.#handleFacing(dx === 1 ? Facing.EAST : dx === -1 ? Facing.WEST : dy === 1 ? Facing.SOUTH : Facing.NORTH);
+      } else {
+        this.#renderer.showCommandInstruction("向きは上下左右の隣のマスか、方角ボタンで選んでください。");
+      }
+      return;
+    }
+    if (this.#mode === InteractionMode.MOVE_PREVIEW) {
+      if (this.#stage.map.getPosition(this.#selectedUnit).equals(position)) {
+        this.#clearPreview();
+      } else if (this.#selectableTargets.includes(cell.occupant)) {
+        this.#executeNormalAttack(cell.occupant);
+        return;
+      } else if (cell.occupant === null && this.#reachableByKey.has(position.toKey())
+        && !this.#preview.destination.equals(position)) {
+        this.#previewAt(position);
+      } else {
+        this.#renderer.showCommandInstruction(this.#preview.destination.equals(position)
+          ? this.#instruction()
+          : "このマスには移動できません。青い印で行き先を変更、元のマスで取り消せます。");
         return;
       }
-      if (this.#mode !== InteractionMode.MOVE_PREVIEW) return;
-      if (!normalAttack) { this.#renderer.showInfo("向きを選ぶか、戻るで移動を取り消してください。"); return; }
+      this.refresh();
+      return;
     }
     // Target selection belongs to the current actor until Back is pressed,
     // including when a different ally is tapped (V9 cellClick submodes).
     if (this.#mode === InteractionMode.CONFUSION_LEVEL_SELECT) {
-      this.#renderer.showInfo("使用する撹乱のレベルを選んでください。");
+      this.#renderer.showCommandInstruction("計略欄で使う技を選んでください。");
       return;
     }
     if (this.#isTargetSelectionMode()) {
       if (cell.occupant !== null && this.#selectableTargets.includes(cell.occupant)) {
         this.#executeSelectedAction(cell.occupant);
       } else {
-        this.#renderer.showInfo("赤い印の対象を選ぶか、戻るで取り消してください。");
+        this.#renderer.showCommandInstruction(invalidTargetInstruction(
+          this.#stage, this.#selectedUnit, cell, this.#preview.destination, ACTION_TYPE_BY_TARGET_MODE[this.#mode]
+        ));
       }
       return;
     }
@@ -253,28 +271,8 @@ export class BattleScreen {
       return;
     }
 
-    const origin = this.#stage.map.getPosition(this.#selectedUnit);
-    if (origin.equals(position)) {
-      if (this.#preview.destination !== null) {
-        this.#clearPreview();
-      } else {
-        this.#clearSelection();
-      }
-      this.refresh();
-      return;
-    }
     if (this.#reachableByKey.has(position.toKey())) {
       this.#previewAt(position);
-      const actor = this.#selectedUnit;
-      const path = this.#selectedPath();
-      if (this.#commandPort.canExecuteImmediateMove(actor, path)) {
-        // V9 resolves traps and a winning escape on the destination click.
-        this.#runCommand(
-          () => this.#commandPort.executeImmediateMove(actor, path),
-          () => this.#inspectAfterAction(actor)
-        );
-        return;
-      }
       this.refresh();
       return;
     }
@@ -291,16 +289,17 @@ export class BattleScreen {
     if (this.#mode === InteractionMode.TACTIC_FACING_SELECT) {
       return;
     }
-    // V9 cancels an uncommitted move in one step from every submode.
-    if (this.#preview.destination !== null || this.#mode === InteractionMode.WAIT_FACING_SELECT) {
+    if (this.#mode === InteractionMode.MOVE_PREVIEW) {
       this.#clearPreview();
+    } else if (this.#preview.destination !== null) {
+      this.#returnToBaseSelection();
     } else if ([InteractionMode.CONFUSION_LV1_TARGET_SELECT, InteractionMode.CONFUSION_LV2_TARGET_SELECT,
       InteractionMode.CONFUSION_LV3_TARGET_SELECT].includes(this.#mode)) {
-      this.#selectedActionType = null;
       this.#selectableTargets = [];
       this.#mode = InteractionMode.CONFUSION_LEVEL_SELECT;
     } else if (
       this.#mode === InteractionMode.CONFUSION_LEVEL_SELECT
+      || this.#mode === InteractionMode.WAIT_FACING_SELECT
       || this.#isTargetSelectionMode()
     ) {
       this.#returnToBaseSelection();
@@ -325,19 +324,19 @@ export class BattleScreen {
   }
 
   #handleTacticMenu() {
+    const tactics = this.#availableActions.filter((type) => TACTIC_ACTION_TYPE_SET.has(type));
     if (
       this.#isInputLocked()
       || !this.#isBaseSelectionMode()
-      || !this.#availableActions.some((type) => TACTIC_ACTION_TYPE_SET.has(type))
+      || tactics.length === 0
     ) {
       return;
     }
-    this.#selectedActionType = null;
     this.#selectableTargets = [];
     this.#mode = InteractionMode.CONFUSION_LEVEL_SELECT;
-    const directTactics = [ActionType.FIRE, ActionType.WATER, ActionType.ILLUSION].filter((type) => this.#availableActions.includes(type));
-    if (directTactics.length === 1 && !this.#availableActions.includes(ActionType.WIDE_ILLUSION)) {
-      this.#handleAction(directTactics[0]); return;
+    if (tactics.length === 1 && [ActionType.FIRE, ActionType.WATER, ActionType.ILLUSION].includes(tactics[0])) {
+      this.#handleAction(tactics[0]);
+      return;
     }
     this.refresh();
   }
@@ -359,9 +358,8 @@ export class BattleScreen {
       return;
     }
 
-    this.#selectedActionType = actionType;
     if (actionType === ActionType.WIDE_ILLUSION) {
-      this.#executeSelectedAction(this.#selectedUnit);
+      this.#executeAction(ActionType.WIDE_ILLUSION, this.#selectedUnit);
       return;
     }
 
@@ -374,6 +372,7 @@ export class BattleScreen {
     if (!this.#canWait()) {
       return;
     }
+    this.#selectableTargets = [];
     this.#mode = InteractionMode.WAIT_FACING_SELECT;
     this.refresh();
   }
@@ -469,10 +468,11 @@ export class BattleScreen {
   }
 
   #executeSelectedAction(target) {
-    if (this.#selectedActionType === null) {
+    const actionType = ACTION_TYPE_BY_TARGET_MODE[this.#mode];
+    if (actionType === undefined) {
       return;
     }
-    this.#executeAction(this.#selectedActionType, target);
+    this.#executeAction(actionType, target);
   }
 
   #executeAction(actionType, target) {
@@ -499,28 +499,31 @@ export class BattleScreen {
     }
     this.#commandPending = true;
     this.refresh();
+    let rejected = false;
     try {
       const accepted = await command();
+      if (this.#disposed) return;
       if (accepted) {
         afterAccepted();
       } else {
-        this.#renderer.showInfo("Command was rejected.");
+        rejected = true;
       }
     } catch (error) {
-      if (error?.name !== "AbortError") {
+      if (!this.#disposed && error?.name !== "AbortError") {
         this.showFault(error);
       }
     } finally {
       this.#commandPending = false;
-      this.#synchronizeFromDomain();
       this.refresh();
+    }
+    if (rejected && !this.#isInputLocked()) {
+      this.#renderer.showCommandInstruction(`行動を確定できませんでした。${this.#instruction()}`);
     }
   }
 
   #refreshActionQuery() {
     if (this.#selectedUnit === null || this.#commandPort === null) {
       this.#availableActions = [];
-      this.#selectedActionType = null;
       this.#selectableTargets = [];
       return;
     }
@@ -528,7 +531,6 @@ export class BattleScreen {
       ?? this.#stage.map.getPosition(this.#selectedUnit);
     const context = createActionQueryContext(this.#selectedUnit, origin);
     this.#availableActions = [...this.#commandPort.getAvailableActions(context)];
-    this.#selectedActionType = null;
     this.#selectableTargets = [...this.#commandPort.getActionTargets(
       context,
       ActionType.NORMAL_ATTACK
@@ -569,7 +571,6 @@ export class BattleScreen {
     this.#reachableByKey = new Map();
     this.#preview.clear();
     this.#availableActions = [];
-    this.#selectedActionType = null;
     this.#selectableTargets = [];
     this.#mode = InteractionMode.UNIT_SELECT;
   }
@@ -657,7 +658,6 @@ export class BattleScreen {
       this.#reachableByKey = new Map();
       this.#preview.clear();
       this.#availableActions = [];
-      this.#selectedActionType = null;
       this.#selectableTargets = [];
       this.#mode = InteractionMode.TACTIC_FACING_SELECT;
       return;
@@ -698,7 +698,8 @@ export class BattleScreen {
       && this.#commandPort.getBattleResult() === null
       ? this.#stage.map.getPosition(actingUnit) : null;
     const path = this.#selectedPath();
-    const previewFacing = !inputLocked && this.#preview.destination && path.length > 0
+    const previewDestination = inputLocked ? null : this.#preview.destination;
+    const previewFacing = previewDestination && path.length > 0
       ? directionBetween(path.at(-2) ?? this.#stage.map.getPosition(this.#selectedUnit), path.at(-1))
       : null;
     return Object.freeze({
@@ -709,19 +710,17 @@ export class BattleScreen {
       instruction: this.#instruction(),
       selectedUnit: this.#selectedUnit ?? this.#inspectedUnit,
       presentationPosition,
-      selectionPosition: this.#preview.destination
+      selectionPosition: previewDestination
         ?? ((this.#selectedUnit ?? this.#inspectedUnit) ? this.#stage.map.getPosition(this.#selectedUnit ?? this.#inspectedUnit) : this.#inspectedPosition),
       reachableByKey: this.#reachableByKey,
-      previewDestination: this.#preview.destination,
+      previewDestination,
       previewFacing,
-      candidatePaths: this.#preview.paths,
+      candidatePaths: inputLocked ? [] : this.#preview.paths,
       selectedPathIndex: this.#preview.index,
       availableActions: Object.freeze([...this.#availableActions]),
-      selectedActionType: this.#selectedActionType,
-      selectableTargets: this.#selectableTargets,
-      previewCost: this.#preview.destination === null
-        ? 0
-        : this.#reachableByKey.get(this.#preview.destination.toKey()) ?? 0,
+      selectedActionType: ACTION_TYPE_BY_TARGET_MODE[this.#mode] ?? null,
+      selectableTargets: inputLocked ? [] : this.#selectableTargets,
+      previewCost: this.#stage.map.getPathMoveCost(this.#selectedUnit, path),
       inputLocked,
       canWait: this.#canWait(),
       canEndTurn: this.#canEndTurn(),
@@ -770,13 +769,13 @@ export class BattleScreen {
       return "使用する計略を選んでください。撹乱はレベル分の回数を消費します。";
     }
     if (TARGET_SELECT_MODE_SET.has(mode)) {
-      return targetInstruction(this.#selectedUnit, this.#selectedActionType);
+      return targetInstruction(this.#selectedUnit, ACTION_TYPE_BY_TARGET_MODE[mode]);
     }
     if (mode === InteractionMode.WAIT_FACING_SELECT) {
-      return "隣接する黄色のマスで向きを決定。戻るで移動を取り消します。";
+      return "黄色のマスか方向ボタンで向きを決めて待機します。「戻る」で選び直せます。";
     }
     if (mode === InteractionMode.TACTIC_FACING_SELECT) {
-      return "隣接する黄色のマスで、計略後の向きを決めてください。";
+      return "黄色のマスか方向ボタンで、計略後の向きを決めてください。";
     }
     return "対象を選んでください。";
   }

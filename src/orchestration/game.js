@@ -296,9 +296,9 @@ export class Game {
       });
       if (!result.ok) {
         this.#persistencePanel.showStatus(
-          result.status === "conflict"
-            ? "別のタブでセーブが変更されました。一覧を更新して再度操作してください。"
-            : "セーブできませんでした。",
+          result.status === "protected"
+            ? "別の版のデータを保護しました。別のセーブ枠を選んでください。"
+            : errorMessage({ code: result.code }, "セーブできませんでした。"),
           "error"
         );
         return result;
@@ -519,7 +519,9 @@ export class Game {
       completion.then((saveResult) => {
         if (!this.#disposed && saveResult?.ok === false) {
           this.#persistencePanel.showStatus(
-            "中断データを保存できませんでした。戦闘は続けられます。",
+            saveResult.status === "protected"
+              ? "別の版の中断データを保護しました。進行を残すには手動セーブを使ってください。"
+              : "中断データを保存できませんでした。戦闘は続けられます。",
             "warning"
           );
         }

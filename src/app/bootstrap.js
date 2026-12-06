@@ -95,6 +95,7 @@ const game = new Game({
   onSessionChange: (session) => playerShell.attachSession(session)
 });
 playerShell = new PlayerShell({ game, stages: V9_OPENING_STAGE_SOURCE,
+  onStageSelectionShown: () => audioController.startTheme(AudioThemeId.STAGE_SELECT),
   elements: Object.fromEntries(["battleHost", "stageSelectOverlay", "stageList", "stageSelectLoadButton", "closeSaveSlotsButton", "saveSlotOverlay", "closeBattleInfoButton", "battleInfoOverlay", "openSaveButton", "openLoadButton", "returnStageSelectButton", "battleInfoTitle", "battleInfoBody", "stageInfoActions", "persistenceTitle"].map((id) => [id, document.querySelector(`#${id}`)])) });
 const titleScreen = new TitleScreen({
   elements: titleElements,

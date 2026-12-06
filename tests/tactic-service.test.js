@@ -24,6 +24,68 @@ test("TacticService preserves the v9.7.75 intelligence difference LUT", () => {
   assert.equal(service.strategySuccessChance(0, 100), 3);
 });
 
+test("the three confusion techniques preserve radius, use cost and capped-center behavior", () => {
+  const techniques = [
+    [ActionType.CONFUSION_LV1, "executeConfusionLv1", ["center"], 1],
+    [ActionType.CONFUSION_LV2, "executeConfusionLv2", ["center", "near"], 2],
+    [ActionType.CONFUSION_LV3, "executeConfusionLv3", ["center", "near", "outer"], 3]
+  ];
+  for (const [type, method, expectedTargets, cost] of techniques) {
+    for (const centerCapped of [false, true]) {
+      const stage = createServiceStage({ map: Array.from({ length: 3 }, () => Array(6).fill("plain")), units: [
+        { id: "actor", army: "PLAYER", position: { x: 0, y: 1 }, abilities: [UnitAbility.CONFUSION_LEVEL_3],
+          character: { intelligence: 100 }, maxUses: { strategy: 5 } },
+        { id: "center", army: "ENEMY", position: { x: 2, y: 1 }, character: { intelligence: 0 },
+          statusEffects: centerCapped ? [{ type: UnitStatus.CONFUSED, remainingTurns: 2 }] : [] },
+        { id: "near", army: "ENEMY", position: { x: 3, y: 1 }, character: { intelligence: 0 } },
+        { id: "outer", army: "ENEMY", position: { x: 4, y: 1 }, character: { intelligence: 0 } },
+        { id: "ally", army: "PLAYER", position: { x: 2, y: 0 } }
+      ] });
+      const actor = stage.getUnit("actor"), target = stage.getUnit("center"), service = new TacticService();
+      const random = new BattleRandom(1), request = createActionRequest(type, actor, target);
+      const before = createStageDigest(stage), randomBefore = random.exportState();
+      const estimate = service.estimate(request, stage);
+      assert.equal(createStageDigest(stage), before);
+      assert.deepEqual(random.exportState(), randomBefore);
+      if (centerCapped && type === ActionType.CONFUSION_LV1) {
+        assert.equal(estimate, null);
+        assert.throws(() => service[method](actor, target, stage, random), { code: "TACTIC_ACTION_INVALID" });
+        assert.equal(createStageDigest(stage), before);
+        assert.deepEqual(random.exportState(), randomBefore);
+        continue;
+      }
+      const targets = expectedTargets.filter(id => !centerCapped || id !== "center");
+      assert.deepEqual(estimate.targets.map(entry => entry.unit.id), targets);
+      assert.equal(estimate.useCost, cost);
+      const result = service[method](actor, target, stage, random);
+      assert.equal(result.type, type);
+      assert.deepEqual(result.targetResults.map(entry => entry.unit.id), targets);
+      assert.equal(actor.remainingUses.strategy, 5 - cost);
+      assert.equal(stage.getUnit("ally").getStatusTurns(UnitStatus.CONFUSED), 0);
+      if (centerCapped) assert.equal(target.getStatusTurns(UnitStatus.CONFUSED), 2);
+    }
+  }
+});
+
+test("concrete tactic entry points reject invalid actors and unavailable abilities before any mutation", () => {
+  for (const method of ["executeConfusionLv1", "executeConfusionLv2", "executeConfusionLv3",
+    "executeIllusion", "executeWideIllusion", "executeFire", "executeWater"]) {
+    const stage = createServiceStage({ units: [
+      { id: "actor", army: "PLAYER", position: { x: 0, y: 1 }, maxUses: { strategy: 5 } },
+      { id: "target", army: "ENEMY", position: { x: 2, y: 1 } }
+    ] });
+    const service = new TacticService(), random = new BattleRandom(7);
+    const before = createStageDigest(stage), randomBefore = random.exportState();
+    const invoke = actor => method === "executeWideIllusion"
+      ? service[method](actor, stage, random)
+      : service[method](actor, stage.getUnit("target"), stage, random);
+    assert.throws(() => invoke(null), { code: "TACTIC_ACTOR_REQUIRED" });
+    assert.throws(() => invoke(stage.getUnit("actor")), { code: "TACTIC_ACTION_INVALID" });
+    assert.equal(createStageDigest(stage), before);
+    assert.deepEqual(random.exportState(), randomBefore);
+  }
+});
+
 test("Confusion Lv2 resolves targets in Unit order and keeps ILLUSION independently", () => {
   const stage = createServiceStage({
     id: "confusion_area",
@@ -69,7 +131,7 @@ test("Confusion Lv2 resolves targets in Unit order and keeps ILLUSION independen
   );
   assert.equal(createStageDigest(stage), digestBeforeQuery);
 
-  const result = service.execute(request, stage, new BattleRandom(1));
+  const result = service.executeConfusionLv2(actor, center, stage, new BattleRandom(1));
 
   assert.deepEqual(result.targetResults.map((item) => item.unit.id), ["center", "adjacent"]);
   assert.equal(result.targetResults[0].effectTurns, 2);
@@ -111,8 +173,8 @@ test("Illusion adds its status without deleting existing CONFUSED", () => {
   });
   const actor = stage.getUnit("actor");
   const target = stage.getUnit("target");
-  const result = new TacticService().execute(
-    createActionRequest(ActionType.ILLUSION, actor, target),
+  const result = new TacticService().executeIllusion(
+    actor, target,
     stage,
     new BattleRandom(1)
   );
@@ -154,7 +216,7 @@ test("TacticService rejects insufficient uses without changing Domain or RNG", (
   assert.equal(service.canExecute(request, stage), false);
   assert.equal(service.estimate(request, stage), null);
   assert.throws(
-    () => service.execute(request, stage, random),
+    () => service.executeConfusionLv3(actor, target, stage, random),
     { code: "TACTIC_ACTION_INVALID" }
   );
   assert.equal(createStageDigest(stage), domainBefore);
@@ -225,7 +287,7 @@ test("Fire tactic applies area damage and status in one synchronous result", () 
   assert.equal(estimate.confusionChance, 10);
   assert.equal(createStageDigest(stage), domainBeforeEstimate);
 
-  const result = service.execute(request, stage, new BattleRandom(1));
+  const result = service.executeFire(actor, center, stage, new BattleRandom(1));
 
   assert.deepEqual(
     result.targetResults.map((item) => [item.unit.id, item.damage]),
@@ -311,8 +373,7 @@ test("Wide illusion uses no tactic count and keeps the actor facing", () => {
   const actor = stage.getUnit("actor");
   const target = stage.getUnit("target");
   const far = stage.getUnit("far");
-  const request = createActionRequest(ActionType.WIDE_ILLUSION, actor, actor);
-  const result = new TacticService().execute(request, stage, new BattleRandom(1));
+  const result = new TacticService().executeWideIllusion(actor, stage, new BattleRandom(1));
 
   assert.equal(result.use, null);
   assert.deepEqual(result.targetResults.map((item) => item.unit), [target]);

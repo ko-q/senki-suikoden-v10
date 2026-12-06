@@ -151,6 +151,11 @@ export class Stage {
     return Object.freeze([...this.#hiddenTraps]);
   }
 
+  countDeployedUnits(army) {
+    invariant(army === this.armyManager.playerArmy || army === this.armyManager.enemyArmy, "STAGE_ARMY_NOT_MANAGED");
+    return army.getUnits().filter(unit => unit.hasTroops() && this.map.getPosition(unit) !== null).length;
+  }
+
   addHiddenTrap(trap) {
     invariant(trap instanceof HiddenTrap, "STAGE_HIDDEN_TRAP_REQUIRED");
     invariant(!this.#hiddenTraps.some((item) => item.id === trap.id), "STAGE_HIDDEN_TRAP_ID_DUPLICATE");

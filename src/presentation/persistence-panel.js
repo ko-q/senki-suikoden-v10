@@ -277,6 +277,9 @@ export class PersistencePanel {
     summary.textContent = inspection.summary === null
       ? this.#emptySummary(inspection.status)
       : `${this.#stageTitleForId(inspection.summary.stageId)}・${inspection.summary.turn}ターン目・${inspection.summary.phase === "PLAYER" ? "味方" : "敵"}\n${formatSavedAt(inspection.summary.savedAt)}`;
+    if (inspection.writeProtected && inspection.summary !== null) {
+      summary.textContent += "\n別の版のデータを保護中です。読み込めるデータはロードできます。";
+    }
 
     const actions = document.createElement("div");
     actions.className = "save-slot-actions";
@@ -291,6 +294,7 @@ export class PersistencePanel {
       || this.#busy
       || !this.#hasSession
       || !this.#canSave
+      || inspection.writeProtected === true
       || inspection.status === "incompatible";
     loadButton.disabled = !this.#available
       || this.#busy

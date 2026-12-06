@@ -144,7 +144,7 @@ test("chapter two commands and hints follow current or preview position without 
     assert.equal(elements.chargeButton.disabled, false);
     assert.equal(elements.tacticButton.disabled, false);
     assert.match(elements.instructionText.textContent, /突撃3\/3・撹乱Lv1 4\/4/);
-    assert.match(elements.instructionText.textContent, /敵の方向へ攻撃せず向きたい場合は「待機」/);
+    assert.match(elements.instructionText.textContent, /元のマスで取消。「待機」で向き/);
     assert.equal(elements.pathButton.hidden, false);
     assert.equal(elements.pathButton.disabled, false);
     assert.equal(elements.pathButton.textContent, "経路 1/3");
@@ -159,7 +159,8 @@ test("chapter two commands and hints follow current or preview position without 
     assert.match(elements.instructionText.textContent, /対象：選択した敵1部隊。射程3・壁越し不可、消費1回/);
     assert.match(elements.instructionText.textContent, /残り4\/4回/);
     elements.resetButton.dispatch("click");
-    cell(4, 10).dispatch("click");
+    assert.equal(screen.mode, InteractionMode.MOVE_PREVIEW);
+    assert.equal(elements.pathButton.textContent, "経路 2/3");
     elements.chargeButton.dispatch("click");
     assert.equal(elements.pathButton.hidden, true);
     assert.match(elements.instructionText.textContent, /隣接する敵に大ダメージ/);
@@ -224,7 +225,20 @@ test("turn-end confirmation preserves selection on cancel, blocks other input, a
   } finally { screen.dispose(); controller.dispose(); await completion.catch(() => {}); restore(); }
 });
 
-test("first chapter screen inputs preserve previews and escape on the destination click before closing dialogue", async () => {
+async function commitEscapePreview(runtime, before) {
+  const { screen, elements, controller } = runtime;
+  assert.equal(screen.mode, InteractionMode.MOVE_PREVIEW);
+  assert.equal(createStageDigest(controller.getStage()), before);
+  assert.equal(controller.getBattleResult(), null);
+  elements.waitButton.dispatch("click");
+  assert.equal(screen.mode, InteractionMode.WAIT_FACING_SELECT);
+  assert.equal(createStageDigest(controller.getStage()), before);
+  assert.equal(elements.facingNorthButton.disabled, false);
+  elements.facingNorthButton.dispatch("click");
+  await waitUntil(() => controller.getBattleResult() !== null, "COMMITTED_ESCAPE");
+}
+
+test("first chapter screen inputs preserve previews and escape after the move is confirmed", async () => {
   const restore = installFakeDocument(), characters = createV9CharacterManager(), id = "shaohuashan-road";
   const stage = new StageFactory({ characterManager: characters, terrainCatalog: createV9CompatibleTerrainCatalog(),
     definitions: [createV9OpeningStageDefinition(id, characters)] }).create(id);
@@ -254,8 +268,7 @@ test("first chapter screen inputs preserve previews and escape on the destinatio
         assert.equal(screen.mode, InteractionMode.UNIT_SELECTED, `${stage.turn}: ${unitId}`);
         if (origin.x !== x || origin.y !== y) cell(x, y).dispatch("click");
         if (type === "ESCAPE") {
-          assert.equal(screen.mode, InteractionMode.LOCKED);
-          await waitUntil(() => controller.getBattleResult() !== null, "OPENING_ESCAPE_CLICK");
+          await commitEscapePreview(runtime, before);
           assert.deepEqual(battleRandom.exportState(), random);
           continue;
         }
@@ -338,8 +351,7 @@ test("third chapter screen inputs reach escape after the convoy, pursuit dialogu
         if (origin.x !== x || origin.y !== y) {
           cell(x, y).dispatch("click");
           if (stage.turn === 12 && id === "chao_gai") {
-            assert.equal(screen.mode, InteractionMode.LOCKED);
-            await waitUntil(() => controller.getBattleResult() !== null, "CONVOY_ESCAPE_ON_MOVE");
+            await commitEscapePreview(runtime, before);
             continue;
           }
           assert.equal(screen.mode, InteractionMode.MOVE_PREVIEW, `turn ${stage.turn}: ${id}`);
@@ -385,7 +397,7 @@ test("third chapter screen inputs reach escape after the convoy, pursuit dialogu
   } finally { screen.dispose(); controller.dispose(); restore(); }
 });
 
-test("fourth chapter reaches escape and its closing dialogue through board clicks without a final wait", async () => {
+test("fourth chapter reaches its closing dialogue after confirming the escape move", async () => {
   const restore = installFakeDocument(), characters = createV9CharacterManager();
   const stage = new StageFactory({ characterManager: characters, terrainCatalog: createV9CompatibleTerrainCatalog(),
     definitions: [createV9OpeningStageDefinition("qingfeng-fort", characters)] }).create("qingfeng-fort");
@@ -421,8 +433,7 @@ test("fourth chapter reaches escape and its closing dialogue through board click
         assert.equal(screen.mode, InteractionMode.UNIT_SELECTED);
         if (origin.x !== x || origin.y !== y) cell(x, y).dispatch("click");
         if (index === QINGFENG_ESCAPE_ROUTE.length - 1) {
-          assert.equal(screen.mode, InteractionMode.LOCKED);
-          await waitUntil(() => controller.getBattleResult() !== null, "QINGFENG_ESCAPE_CLICK");
+          await commitEscapePreview(runtime, before);
           assert.deepEqual(battleRandom.exportState(), random, "escape must not consume random values");
           continue;
         }
@@ -462,7 +473,7 @@ test("fourth chapter reaches escape and its closing dialogue through board click
   } finally { screen.dispose(); controller.dispose(); await completion.catch(() => {}); restore(); }
 });
 
-test("fifth chapter screen plays rescue once and waits for both escapees before ending on a move click", async () => {
+test("fifth chapter plays rescue once and ends after both escape moves are committed", async () => {
   const restore = installFakeDocument(), characters = createV9CharacterManager(), id = "jiangzhou-execution-ground";
   const stage = new StageFactory({ characterManager: characters, terrainCatalog: createV9CompatibleTerrainCatalog(),
     definitions: [createV9OpeningStageDefinition(id, characters)] }).create(id);
@@ -502,8 +513,7 @@ test("fifth chapter screen plays rescue once and waits for both escapees before 
         assert.equal(screen.mode, InteractionMode.UNIT_SELECTED, `${stage.turn}: ${unitId}`);
         if (origin.x !== x || origin.y !== y) cell(x, y).dispatch("click");
         if (type === "ESCAPE") {
-          assert.equal(screen.mode, InteractionMode.LOCKED);
-          await waitUntil(() => controller.getBattleResult() !== null, "JIANGZHOU_ESCAPE_CLICK");
+          await commitEscapePreview(runtime, before);
           assert.deepEqual(battleRandom.exportState(), random);
           continue;
         }
@@ -724,7 +734,7 @@ test("seventh chapter screen completes illusion, a fatal trap and annihilation t
   } finally { screen.dispose(); controller.dispose(); await completion.catch(() => {}); restore(); }
 });
 
-test("selecting a destination beyond a hidden trap immediately stops at the trap without an action or facing click", async () => {
+test("a hidden trap stops committed movement and cancels its planned facing", async () => {
   const restore = installFakeDocument();
   const stage = createServiceStage({ id: "trap_click", map: Array.from({ length: 3 }, () => Array(5).fill("plain")),
     units: [{ id: "actor", army: Affiliation.PLAYER, position: { x: 0, y: 1 } },
@@ -737,6 +747,10 @@ test("selecting a destination beyond a hidden trap immediately stops at the trap
     const actor = stage.getUnit("actor"), random = battleRandom.exportState();
     elements.board.children[5].dispatch("click");
     elements.board.children[8].dispatch("click");
+    assert.equal(screen.mode, InteractionMode.MOVE_PREVIEW);
+    assert.equal(stage.getHiddenTraps()[0].active, true);
+    assert.equal(stage.map.getPosition(actor).toKey(), "0,1");
+    elements.waitButton.dispatch("click"); elements.facingNorthButton.dispatch("click");
     assert.equal(screen.mode, InteractionMode.LOCKED);
     elements.resetButton.dispatch("click"); elements.waitButton.dispatch("click"); elements.board.children[8].dispatch("click");
     await waitUntil(() => !elements.dialogueOverlay.hidden, "TRAP_REACTION");
@@ -759,6 +773,40 @@ test("selecting a destination beyond a hidden trap immediately stops at the trap
   } finally { screen.dispose(); controller.dispose(); await completion.catch(() => {}); restore(); }
 });
 
+test("the player can choose a different path when the first path crosses a hidden trap", async () => {
+  const restore = installFakeDocument();
+  const stage = createServiceStage({
+    map: [["plain", "plain", "plain"], ["plain", "plain", "plain"]],
+    units: [
+      { id: "actor", army: Affiliation.PLAYER, move: 2, position: { x: 0, y: 0 } },
+      { id: "enemy", position: { x: 2, y: 0 } }
+    ],
+    hiddenTrapDefinitions: [{ id: "trap", kind: "normal", position: { x: 1, y: 0 }, triggerAffiliations: [Affiliation.PLAYER] }]
+  });
+  const runtime = createScreenRuntime(stage), { controller, elements, screen } = runtime;
+  const completion = controller.startNewBattle();
+  try {
+    await waitUntil(() => isRenderedMode(runtime, InteractionMode.UNIT_SELECT), "DETOUR_READY");
+    const before = controller.createSaveSnapshot();
+    elements.board.children[0].dispatch("click");
+    elements.board.children[4].dispatch("click");
+    assert.equal(elements.board.children[1].classList.has("is-path"), true);
+    assert.equal(elements.pathButton.textContent, "経路 1/2");
+    elements.pathButton.dispatch("click");
+    assert.equal(elements.board.children[1].classList.has("is-path"), false);
+    assert.equal(elements.board.children[3].classList.has("is-path"), true);
+    assert.deepEqual(controller.createSaveSnapshot(), before);
+    elements.waitButton.dispatch("click");
+    elements.facingNorthButton.dispatch("click");
+    await waitUntil(() => isRenderedMode(runtime, InteractionMode.UNIT_SELECT), "DETOUR_ARRIVED");
+    const actor = stage.getUnit("actor");
+    assert.equal(stage.map.getPosition(actor).toKey(), "1,1");
+    assert.equal(actor.troops, actor.maxTroops);
+    assert.equal(stage.getHiddenTraps()[0].active, true);
+    assert.deepEqual(runtime.battleRandom.exportState(), before.randomState);
+  } finally { screen.dispose(); controller.dispose(); await completion.catch(() => {}); restore(); }
+});
+
 test("trap awareness preserves cancellable movement while spell immunity still consumes and stops at a trap", async () => {
   for (const [ability, kind, commits] of [["hidden_trap_awareness", "normal", false], ["illusion", "spell", true]]) {
     const restore = installFakeDocument();
@@ -772,7 +820,10 @@ test("trap awareness preserves cancellable movement while spell immunity still c
       await waitUntil(() => isRenderedMode(runtime, InteractionMode.UNIT_SELECT), "TRAP_ABILITY_READY");
       const actor = stage.getUnit("actor"), before = controller.createSaveSnapshot(), random = battleRandom.exportState();
       elements.board.children[5].dispatch("click"); elements.board.children[8].dispatch("click");
+      assert.equal(screen.mode, InteractionMode.MOVE_PREVIEW);
+      assert.deepEqual(controller.createSaveSnapshot(), before);
       if (commits) {
+        elements.waitButton.dispatch("click"); elements.facingNorthButton.dispatch("click");
         assert.equal(screen.mode, InteractionMode.LOCKED);
         await waitUntil(() => !elements.dialogueOverlay.hidden, "SPELL_NEUTRALIZED_REACTION");
         assert.equal(elements.dialogueAction.textContent, "妖術罠無効");
@@ -800,7 +851,7 @@ test("trap awareness preserves cancellable movement while spell immunity still c
   }
 });
 
-test("the last required escape unit wins on the destination click while ordinary moves remain cancellable", async () => {
+test("the last escape unit can reconsider its route before committing the winning move", async () => {
   const restore = installFakeDocument();
   const stage = createServiceStage({ id: "click_escape", map: Array.from({ length: 3 }, () => Array(5).fill("plain")),
     units: [{ id: "first", army: Affiliation.PLAYER, position: { x: 1, y: 2 } },
@@ -831,6 +882,10 @@ test("the last required escape unit wins on the destination click while ordinary
     elements.resetButton.dispatch("click");
     assert.equal(createStageDigest(stage), afterFirst);
     cell(0, 1).dispatch("click"); cell(2, 0).dispatch("click");
+    assert.equal(screen.mode, InteractionMode.MOVE_PREVIEW);
+    assert.equal(createStageDigest(stage), afterFirst);
+    assert.equal(controller.getBattleResult(), null);
+    elements.waitButton.dispatch("click"); elements.facingSouthButton.dispatch("click");
     assert.equal(screen.mode, InteractionMode.LOCKED);
     // Duplicate clicks and command buttons cannot add a wait or a second move.
     cell(2, 0).dispatch("click"); elements.waitButton.dispatch("click"); elements.resetButton.dispatch("click");
@@ -933,7 +988,10 @@ test("second chapter reaches victory and closing dialogue through board and comm
           const target = stage.map.getPosition(stage.getUnit(targetId));
           assert.equal(cell(target.x, target.y).classList.has("is-target"), true);
           cell(target.x, target.y).dispatch("click");
-        } else facingCell(x, y, facing);
+        } else {
+          elements.waitButton.dispatch("click");
+          facingCell(x, y, facing);
+        }
         if (type === "CONFUSION_LV1") {
           await waitUntil(() => isRenderedMode(runtime, InteractionMode.TACTIC_FACING_SELECT), "SECOND_TACTIC_FACING");
           assert.equal(elements.resetButton.disabled, true);
@@ -960,7 +1018,7 @@ test("second chapter reaches victory and closing dialogue through board and comm
   } finally { screen.dispose(); controller.dispose(); await completion.catch(() => {}); restore(); }
 });
 
-test("v9 movement preview draws at the destination, cancels without mutation, and commits via an adjacent facing cell", async () => {
+test("preview retargets at adjacent and distant cells, cancels at the origin, then commits the selected facing", async () => {
   const restore = installFakeDocument();
   const stage = createServiceStage({ id: "v9_preview_wait", map: Array.from({ length: 3 }, () => Array(5).fill("plain")),
     units: [{ id: "actor", army: Affiliation.PLAYER, position: { x: 0, y: 2 } },
@@ -972,10 +1030,23 @@ test("v9 movement preview draws at the destination, cancels without mutation, an
     const cell = (x, y) => runtime.elements.board.children[y * 5 + x];
     const hasActor = (element) => element.children.some((child) => child.dataset?.unitId === "actor");
     cell(0, 2).dispatch("click"); cell(1, 2).dispatch("click");
-    assert.equal(hasActor(cell(0, 2)), false); assert.equal(hasActor(cell(1, 2)), true);
+    assert.equal(hasActor(cell(0, 2)), true); assert.equal(hasActor(cell(1, 2)), true);
+    assert.equal(cell(1, 1).classList.has("is-reachable"), true);
+    assert.equal(cell(1, 1).classList.has("is-facing"), false);
+    cell(1, 1).dispatch("click");
+    assert.equal(hasActor(cell(1, 1)), true); assert.equal(hasActor(cell(1, 2)), false);
+    cell(3, 2).dispatch("click");
+    assert.equal(hasActor(cell(3, 2)), true);
+    cell(0, 2).dispatch("click");
+    assert.equal(runtime.screen.mode, InteractionMode.UNIT_SELECTED);
+    cell(1, 2).dispatch("click"); cell(0, 2).dispatch("click");
+    assert.equal(runtime.screen.mode, InteractionMode.UNIT_SELECTED);
+    cell(1, 2).dispatch("click");
     assert.equal(stage.map.getPosition(actor).toKey(), "0,2");
     assert.equal(runtime.elements.endTurnButton.disabled, true);
     runtime.elements.waitButton.dispatch("click");
+    runtime.elements.resetButton.dispatch("click");
+    assert.equal(runtime.screen.mode, InteractionMode.MOVE_PREVIEW);
     runtime.elements.resetButton.dispatch("click");
     assert.equal(runtime.screen.mode, InteractionMode.UNIT_SELECTED);
     assert.equal(hasActor(cell(0, 2)), true); assert.equal(hasActor(cell(1, 2)), false);
@@ -1387,6 +1458,72 @@ test("BattleScreen maps every targeted tactic mode without changing Domain or RN
   }
 });
 
+test("Back followed by a different technique uses only the new choice for display and execution", async () => {
+  const restoreDocument = installFakeDocument();
+  try {
+    for (const [first, next, cost] of [
+      [ActionType.CONFUSION_LV3, ActionType.CONFUSION_LV1, 1],
+      [ActionType.BOW_ATTACK, ActionType.WATER, 1],
+      [ActionType.ILLUSION, ActionType.WIDE_ILLUSION, 0],
+      [ActionType.WATER, ActionType.CONFUSION_LV2, 2]
+    ]) {
+      const stage = createServiceStage({ map: [["plain", "plain", "plain", "plain"]], units: [
+        { id: "actor", army: "PLAYER", position: { x: 0, y: 0 }, character: { intelligence: 100 },
+          abilities: [UnitAbility.BOW_ATTACK, UnitAbility.CONFUSION_LEVEL_3, UnitAbility.ILLUSION,
+            UnitAbility.WIDE_ILLUSION, UnitAbility.FIRE_TACTIC, UnitAbility.WATER_TACTIC],
+          maxUses: { strategy: 6, bow: 2 } },
+        { id: "target", army: "ENEMY", position: { x: 2, y: 0 }, maxTroops: 500,
+          character: { intelligence: 0 } }
+      ] });
+      const runtime = createScreenRuntime(stage), { controller, elements, screen } = runtime;
+      const calls = [], execute = controller.executeAction.bind(controller);
+      controller.executeAction = (request, selectedPath) => {
+        calls.push(request.type);
+        return execute(request, selectedPath);
+      };
+      const completion = controller.startNewBattle(); completion.catch(() => {});
+      try {
+        await waitUntil(() => isRenderedMode(runtime, InteractionMode.UNIT_SELECT), "SWITCH_TECHNIQUE_START");
+        elements.board.children[0].dispatch("click");
+        const before = createStageDigest(stage), randomBefore = runtime.battleRandom.exportState();
+        const buttons = { BOW_ATTACK: "bowButton", CONFUSION_LV1: "confusionLv1Button",
+          CONFUSION_LV2: "confusionLv2Button", CONFUSION_LV3: "confusionLv3Button", ILLUSION: "illusionButton",
+          WIDE_ILLUSION: "wideIllusionButton", WATER: "waterButton" };
+        const choose = type => {
+          if (type !== ActionType.BOW_ATTACK && screen.mode !== InteractionMode.CONFUSION_LEVEL_SELECT) {
+            elements.tacticButton.dispatch("click");
+          }
+          elements[buttons[type]].dispatch("click");
+        };
+        choose(first);
+        assert.equal(elements.board.dataset.actionType, first);
+        elements.resetButton.dispatch("click");
+        assert.equal(elements.board.dataset.actionType, "");
+        assert.equal(createStageDigest(stage), before);
+        assert.deepEqual(runtime.battleRandom.exportState(), randomBefore);
+        choose(next);
+        if (next !== ActionType.WIDE_ILLUSION) {
+          assert.equal(elements.board.dataset.actionType, next);
+          assert.equal(createStageDigest(stage), before);
+          elements.board.children[2].dispatch("click");
+        }
+        await waitUntil(() => isRenderedMode(runtime, InteractionMode.TACTIC_FACING_SELECT), "SWITCH_TECHNIQUE_FACING");
+        assert.deepEqual(calls, [next]);
+        assert.equal(stage.getUnit("actor").remainingUses.strategy, 6 - cost);
+        assert.equal(stage.getUnit("actor").remainingUses.bow, 2);
+        assert.equal(elements.board.dataset.actionType, "");
+        elements.facingSouthButton.dispatch("click");
+        await waitUntil(() => isRenderedMode(runtime, InteractionMode.UNIT_SELECT), "SWITCH_TECHNIQUE_FINISHED");
+        assert.equal(stage.getUnit("actor").actionState, UnitActionState.FINISHED);
+        assert.deepEqual(controller.getDiagnostics(), []);
+      } finally {
+        screen.dispose(); controller.dispose();
+        await completion.catch(error => { if (error.name !== "AbortError") throw error; });
+      }
+    }
+  } finally { restoreDocument(); }
+});
+
 test("V9 target selection keeps the actor until Back, then permits another READY ally", async () => {
   const restoreDocument = installFakeDocument();
   try {
@@ -1442,6 +1579,67 @@ test("V9 target selection keeps the actor until Back, then permits another READY
     await assert.rejects(completion, { name: "AbortError" });
   } finally {
     restoreDocument();
+  }
+});
+
+test("the visible command dock explains invalid taps without consuming a preview or command", async () => {
+  const restore = installFakeDocument();
+  const stage = createServiceStage({
+    map: [
+      ["plain", "plain", "plain", "plain", "plain", "plain", "plain"],
+      ["plain", "plain", "plain", "wall", "plain", "plain", "plain"],
+      ["plain", "plain", "plain", "plain", "plain", "plain", "plain"]
+    ],
+    units: [
+      { id: "actor", army: Affiliation.PLAYER, position: { x: 0, y: 1 },
+        abilities: [UnitAbility.BOW_ATTACK], maxUses: { [UnitUse.PROJECTILE]: 2 } },
+      { id: "ally", army: Affiliation.PLAYER, position: { x: 1, y: 2 } },
+      { id: "shielded", position: { x: 4, y: 1 } },
+      { id: "distant", position: { x: 4, y: 2 } },
+      { id: "target", position: { x: 3, y: 0 } }
+    ]
+  });
+  const runtime = createScreenRuntime(stage);
+  const { controller, elements, screen, battleRandom } = runtime;
+  const completion = controller.startNewBattle();
+  const tap = (x, y) => elements.board.children[y * stage.map.width + x].dispatch("click");
+  try {
+    await waitUntil(() => isRenderedMode(runtime, InteractionMode.UNIT_SELECT), "BOW_HINT");
+    const before = controller.createSaveSnapshot();
+    tap(0, 1); tap(1, 1);
+    elements.pathButton.dispatch("click");
+    const chosen = elements.pathButton.textContent;
+    tap(1, 2);
+    assert.match(elements.instructionText.textContent, /移動できません/);
+    tap(1, 1);
+    assert.match(elements.instructionText.textContent, /仮移動中/);
+    elements.bowButton.dispatch("click");
+    assert.equal(screen.mode, InteractionMode.BOW_TARGET_SELECT);
+    tap(1, 2);
+    assert.match(elements.instructionText.textContent, /allyは味方です/);
+    tap(4, 1);
+    assert.match(elements.instructionText.textContent, /shieldedとの間に城壁/);
+    tap(4, 2);
+    assert.match(elements.instructionText.textContent, /distant（仮移動先から4マス）は対象外.*射程2～3/);
+    tap(2, 2);
+    assert.match(elements.instructionText.textContent, /敵がいません/);
+    assert.equal(elements.commandDock.hidden, false);
+    assert.equal(screen.mode, InteractionMode.BOW_TARGET_SELECT);
+    elements.resetButton.dispatch("click");
+    assert.equal(elements.pathButton.textContent, chosen);
+    elements.waitButton.dispatch("click");
+    tap(4, 1);
+    assert.match(elements.instructionText.textContent, /上下左右の隣のマスか、方角ボタン/);
+    assert.equal(screen.mode, InteractionMode.WAIT_FACING_SELECT);
+    assert.deepEqual(controller.createSaveSnapshot(), before);
+    assert.deepEqual(battleRandom.exportState(), before.randomState);
+    elements.resetButton.dispatch("click");
+    elements.bowButton.dispatch("click");
+    tap(3, 0);
+    await waitUntil(() => stage.getUnit("actor").actionState === UnitActionState.FINISHED, "BOW_ACCEPTED");
+    assert.equal(stage.getUnit("actor").remainingUses[UnitUse.PROJECTILE], 1);
+  } finally {
+    screen.dispose(); controller.dispose(); await completion.catch(() => {}); restore();
   }
 });
 
@@ -1508,6 +1706,8 @@ test("BattleScreen commits Confusion Lv2 then requires final tactic facing", asy
     assert.equal(stage.getUnit("target").getStatusTurns(UnitStatus.CONFUSED) > 0, true);
     assert.equal(runtime.elements.resetButton.disabled, true);
     const committed = createStageDigest(stage), committedRandom = runtime.battleRandom.exportState();
+    runtime.elements.board.children[2].dispatch("click");
+    assert.match(runtime.elements.instructionText.textContent, /上下左右の隣のマスか、方角ボタン/);
     keyboardTarget.dispatch("keydown", { key: "Escape" });
     runtime.elements.resetButton.dispatch("click");
     assert.equal(runtime.screen.mode, InteractionMode.TACTIC_FACING_SELECT);
@@ -1606,6 +1806,34 @@ test("V9 special tactics go directly to targeting and return without spending us
   } finally { restore(); }
 });
 
+test("a unit explicitly granted both illusion and confusion can select either available tactic", async () => {
+  const restore = installFakeDocument();
+  const stage = createServiceStage({ map: [["plain", "plain", "plain"]], units: [
+    { id: "actor", army: Affiliation.PLAYER, position: { x: 0, y: 0 },
+      abilities: [UnitAbility.ILLUSION, UnitAbility.CONFUSION_LEVEL_1], maxUses: { [UnitUse.TACTIC]: 2 } },
+    { id: "target", army: Affiliation.ENEMY, position: { x: 2, y: 0 } }
+  ] });
+  const runtime = createScreenRuntime(stage), completion = runtime.controller.startNewBattle();
+  try {
+    await waitUntil(() => isRenderedMode(runtime, InteractionMode.UNIT_SELECT), "MIXED_TACTIC_READY");
+    const { elements, screen } = runtime;
+    elements.board.children[0].dispatch("click");
+    for (const [button, mode] of [["illusionButton", InteractionMode.ILLUSION_TARGET_SELECT],
+      ["confusionLv1Button", InteractionMode.CONFUSION_LV1_TARGET_SELECT]]) {
+      elements.tacticButton.dispatch("click");
+      assert.equal(elements.tacticPanel.hidden, false);
+      elements[button].dispatch("click");
+      assert.equal(screen.mode, mode);
+      elements.resetButton.dispatch("click");
+    }
+    assert.equal(stage.getUnit("actor").remainingUses.strategy, 2);
+  } finally {
+    runtime.screen.dispose(); runtime.controller.dispose();
+    await assert.rejects(completion, { name: "AbortError" });
+    restore();
+  }
+});
+
 test("long press inspects a preview without committing it and disposal cancels pending gestures", async (t) => {
   const restore = installFakeDocument();
   const stage = createServiceStage({ id: "long_press_preview", map: [["plain", "forest", "plain", "plain"]],
@@ -1632,6 +1860,12 @@ test("long press inspects a preview without committing it and disposal cancels p
     assert.equal(overlay.hidden, false); assert.equal(runtime.screen.mode, InteractionMode.MOVE_PREVIEW);
     overlay.dispatch("click"); assert.equal(overlay.hidden, false);
     t.mock.timers.tick(251); overlay.dispatch("click"); assert.equal(overlay.hidden, true);
+    const sourceCell = runtime.elements.board.children[0];
+    sourceCell.dispatch("pointerdown", pointer); t.mock.timers.tick(430);
+    assert.match(text(overlay), /地形 平地/); assert.match(text(overlay), /向き 南/);
+    sourceCell.dispatch("pointerup", pointer); sourceCell.dispatch("click");
+    t.mock.timers.tick(251); overlay.dispatch("click"); assert.equal(overlay.hidden, true);
+    assert.equal(runtime.screen.mode, InteractionMode.MOVE_PREVIEW);
     const info = runtime.elements.selectedUnitInfo;
     info.dispatch("click"); assert.equal(overlay.hidden, false);
     assert.match(text(overlay), /地形 森/); assert.match(text(overlay), /向き 東/);
@@ -1790,7 +2024,7 @@ test("selection rings follow preview and completion; empty terrain inspection st
  } finally {runtime.screen.dispose();runtime.controller.dispose();await assert.rejects(completion,{name:"AbortError"});restore();}
 });
 
-for (const input of ["button", "Escape"]) test(`one ${input} cancels a V9 movement preview from every uncommitted command without spending state`, async () => {
+for (const input of ["button", "Escape"]) test(`${input} restores the chosen route from every uncommitted command and then cancels it`, async () => {
   const restore = installFakeDocument();
   const stage = createServiceStage({ id: "v9_cancel_submodes", map: Array.from({ length: 4 }, () => Array(5).fill("plain")),
     units: [{ id: "actor", army: Affiliation.PLAYER, position: { x: 0, y: 2 }, facing: Facing.SOUTH,
@@ -1827,8 +2061,13 @@ for (const input of ["button", "Escape"]) test(`one ${input} cancels a V9 moveme
       assert.equal(runtime.screen.mode, mode);
       cell(0, 0).dispatch("click"); // Another ally cannot discard a pending preview.
       assert.equal(runtime.screen.mode, mode);
-      assert.ok(token(2, 2)); assert.equal(token(0, 2), undefined);
+      assert.ok(token(2, 2)); assert.ok(token(0, 2));
       back();
+      if (mode !== InteractionMode.MOVE_PREVIEW) {
+        assert.equal(runtime.screen.mode, InteractionMode.MOVE_PREVIEW);
+        assert.ok(token(2, 2));
+        back();
+      }
       assert.equal(runtime.screen.mode, InteractionMode.UNIT_SELECTED);
       keyboardTarget.dispatch("keydown", { key: "Escape", repeat: true });
       assert.equal(runtime.screen.mode, InteractionMode.UNIT_SELECTED, "held Escape cannot clear the remaining selection");
@@ -1888,8 +2127,7 @@ test("eighth chapter screen escapes both prisoners through normal clicks and pre
         assert.equal(screen.mode, InteractionMode.UNIT_SELECTED, `${stage.turn}: ${unitId}`);
         if (origin.x !== x || origin.y !== y) cell(x, y).dispatch("click");
         if (type === "ESCAPE") {
-          assert.equal(screen.mode, InteractionMode.LOCKED);
-          await waitUntil(() => controller.getBattleResult() !== null, "DAMING_ESCAPE_CLICK");
+          await commitEscapePreview(runtime, before);
           assert.deepEqual(battleRandom.exportState(), random);
           continue;
         }
@@ -2039,4 +2277,33 @@ test("ninth chapter screen chains defection and relief dialogues, then accepts o
 
 test("ninth chapter screen executes 327 commands via board clicks, fire and water, defection and the closing dialogue", async () => {
   await checkZengtouScreen({ route: ZENGTOU_VICTORY_ROUTE, eventDialogues: { 2: ["relief"], 6: ["defection"] }, victory: true });
+});
+
+test("cycling a movement preview shows the terrain cost of the chosen route", async () => {
+  const restore = installFakeDocument();
+  const stage = createServiceStage({
+    map: [["plain", "plain", "plain"], ["plain", "forest", "plain"]],
+    units: [{ id: "walker", army: "PLAYER", position: { x: 0, y: 0 }, move: 5 }]
+  });
+  const { screen, controller, elements } = createScreenRuntime(stage);
+  const completion = controller.startNewBattle();
+  try {
+    await waitUntil(() => controller.isStableForSave(), "ROUTE_COST_READY");
+    screen.refresh();
+    elements.board.children[0].dispatch("click");
+    elements.board.children[2].dispatch("click");
+    assert.equal(elements.pathSummary.hidden, false);
+    assert.equal(elements.pathSummary.textContent, "2歩　消費移動力 2／5");
+    elements.pathButton.dispatch("click");
+    assert.equal(elements.pathSummary.textContent, "4歩　消費移動力 5／5");
+    const badge = elements.board.children[2].children.find(child => child.className === "move-cost");
+    assert.equal(badge.textContent, "5");
+    elements.resetButton.dispatch("click");
+    assert.equal(elements.pathSummary.hidden, true);
+  } finally {
+    screen.dispose();
+    controller.dispose();
+    await completion.catch(() => {});
+    restore();
+  }
 });

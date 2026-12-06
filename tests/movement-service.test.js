@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { Position } from "../src/domain/position.js";
+import { HiddenTrap, HiddenTrapKind } from "../src/domain/hidden-trap.js";
 import { UnitAbility } from "../src/domain/terrain.js";
 import { MovementService } from "../src/services/movement-service.js";
 import { createStage, createStageDigest } from "../test-support/fixtures.js";
@@ -30,15 +31,39 @@ test("Movement query is deterministic, returns at most three paths and changes n
   assert.deepEqual(stage.map.getPosition(unit), new Position(0, 1));
 });
 
-test("An adjacent destination exposes only its direct one-step path", () => {
+test("An adjacent destination offers the direct path first and affordable simple detours", () => {
   const stage = createStage({ id: "adjacent_test", enemyPosition: { x: 2, y: 2 } });
   const unit = stage.getUnit("adjacent_test_player");
   const service = new MovementService();
 
   const paths = service.getCandidatePaths(unit, new Position(1, 1), stage);
 
-  assert.equal(paths.length, 1);
-  assert.deepEqual(pathKeys(paths[0]), ["1,1"]);
+  assert.deepEqual(paths.map(pathKeys), [
+    ["1,1"],
+    ["0,0", "1,0", "1,1"],
+    ["0,2", "1,2", "1,1"]
+  ]);
+  for (const path of paths) assert.equal(service.validatePath(unit, path, stage).valid, true);
+  assert.deepEqual(service.getCandidatePaths(unit, new Position(1, 1), stage, 1), [paths[0]]);
+});
+
+test("Routes give the same choices before a hidden trap is placed, while active and after it is spent", () => {
+  const stage = createStage({ id: "trap_route", enemyPosition: { x: 2, y: 2 } });
+  const unit = stage.getUnit("trap_route_player");
+  const service = new MovementService();
+  const destination = new Position(2, 1);
+  const paths = () => service.getCandidatePaths(unit, destination, stage).map(pathKeys);
+  const choices = paths();
+  assert.deepEqual(choices[0], ["1,1", "2,1"]);
+  assert.ok(choices.some(path => !path.includes("1,1")));
+
+  const trap = new HiddenTrap({ id: "trap_route_1", kind: HiddenTrapKind.NORMAL,
+    position: new Position(1, 1), triggerAffiliations: ["PLAYER"] });
+  stage.addHiddenTrap(trap);
+  assert.deepEqual(paths(), choices);
+  assert.equal(trap.active, true);
+  trap.deactivate();
+  assert.deepEqual(paths(), choices);
 });
 
 test("Path validation rejects occupied cells, revisits and allowance overflow", () => {

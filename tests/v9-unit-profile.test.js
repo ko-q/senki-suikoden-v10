@@ -56,8 +56,9 @@ test("skills map to immutable combat profiles without modifying character data",
 test("illusion and elemental users preserve their special tactic limits", () => {
   const illusion = createV9UnitProfile(character({ intelligence: 100, specialAbilities: ["幻術"] }), "ENEMY", 4);
   assert.equal(illusion.maxUses.strategy, 6);
-  assert.ok(illusion.abilities.includes(A.ILLUSION) && illusion.abilities.includes(A.CONFUSION_LEVEL_1));
-  assert.ok(!illusion.abilities.includes(A.CONFUSION_LEVEL_2) && !illusion.abilities.includes(A.WIDE_ILLUSION));
+  assert.ok(illusion.abilities.includes(A.ILLUSION));
+  assert.ok([A.CONFUSION_LEVEL_1, A.CONFUSION_LEVEL_2, A.CONFUSION_LEVEL_3, A.WIDE_ILLUSION]
+    .every(ability => !illusion.abilities.includes(ability)));
   for (const [special, ability] of [["火計", A.FIRE_TACTIC], ["水計", A.WATER_TACTIC]]) {
     const profile = createV9UnitProfile(character({ intelligence: 100, specialAbilities: [special] }), "PLAYER", 4);
     assert.equal(profile.maxUses.strategy, 2);

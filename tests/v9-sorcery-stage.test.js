@@ -104,7 +104,7 @@ test("wide illusion targets vulnerable players, costs no use and excludes illusi
   // The tactic's effect is independent of the AI gate, whose distance boundary is tested above.
   const estimate = tactic.estimate(request, runtime);
   assert.deepEqual(estimate.targets.map((t) => t.unit.id), [target.id, other.id]);
-  const result = tactic.execute(request, runtime, new BattleRandom(1));
+  const result = tactic.executeWideIllusion(actor, runtime, new BattleRandom(1));
   assert.equal(actor.remainingUses[UnitUse.TACTIC], usesBefore);
   assert.equal(result.targetResults.length, 2);
   assert.equal(target.getStatusTurns("ILLUSION"), 2);

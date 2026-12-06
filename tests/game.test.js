@@ -133,6 +133,7 @@ test("Game shows the result panel only after the BattleResult sequence completes
       ]
     ), true);
     await waitUntil(() => runtime.resultElements.overlay.hidden === false, "RESULT_PANEL");
+    assert.equal(runtime.audioController.queuedThemeId, AudioThemeId.VICTORY);
     assert.equal(runtime.resultElements.title.textContent, "勝利");
     assert.equal(runtime.resultElements.message.textContent, "stage.foundation_previewを攻略しました。");
 
@@ -189,6 +190,7 @@ test("Game waits for an explicit recovery choice and resumes without replaying i
     assert.equal(runtime.createdViews.length, 1);
     assert.equal(runtime.battleHost.children[0], runtime.createdViews[0].root);
     assert.equal(runtime.game.currentSession.stage.turn, 3);
+    assert.equal(runtime.audioController.queuedThemeId, AudioThemeId.BATTLE_GENERATED_FIXED);
     assert.equal(runtime.panelElements.recoveryOverlay.hidden, true);
     assert.equal(runtime.createdViews[0].elements.dialogueOverlay.hidden, true);
   } finally {

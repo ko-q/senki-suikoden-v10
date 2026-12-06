@@ -88,8 +88,8 @@
                   <button id="facingNorthButton" type="button">北</button><button id="facingEastButton" type="button">東</button><button id="facingSouthButton" type="button">南</button><button id="facingWestButton" type="button">西</button>
                 </div>
               </div>
-              <div class="command-footer"><button id="resetButton" type="button" title="戻る（Esc）" aria-keyshortcuts="Escape">戻る</button><p id="instructionText" class="instruction"></p><button id="pathButton" type="button" hidden>経路</button></div>
-              <p id="pathSummary" hidden></p>
+              <div class="command-footer"><button id="resetButton" type="button" title="戻る（Esc）" aria-keyshortcuts="Escape">戻る</button><p id="instructionText" class="instruction" aria-live="polite" aria-atomic="true"></p><button id="pathButton" type="button" hidden>経路</button></div>
+              <p id="pathSummary" class="path-summary" aria-live="polite" hidden></p>
             </div>
             <div id="boardScroll" class="board-scroll">
               <div id="boardTopSpacer" class="board-scroll-spacer" aria-hidden="true"></div>

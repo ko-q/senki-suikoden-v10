@@ -104,6 +104,139 @@ class RecordingCheckpointPort {
   }
 }
 
+test("movement interruption completes the event chain but cancels remaining movement and the planned action", async () => {
+  for (const interruptMovement of [true, false]) {
+    for (const operation of [ActionType.BOW_ATTACK, ActionType.CONFUSION_LV1, "WAIT"]) {
+      for (const pathLength of [1, 2]) {
+        const stage = createServiceStage({ map: [Array(5).fill("plain")], units: [
+          { id: "actor", army: "PLAYER", position: { x: 0, y: 0 },
+            abilities: [UnitAbility.BOW_ATTACK, UnitAbility.CONFUSION_LEVEL_1],
+            maxUses: { bow: 2, strategy: 4 } },
+          { id: "enemy", army: "ENEMY", position: { x: 4, y: 0 }, maxTroops: 500 }
+        ], events: [
+          { id: "following", type: "MISSION_TRANSITION", trigger: "UNIT_REACHED",
+            requiredCompletedEventIds: ["stop"],
+            presentationRequests: [{ type: "NOTICE", messageKey: "following" }] },
+          { id: "stop", type: "MISSION_TRANSITION", trigger: "UNIT_REACHED", interruptMovement,
+            presentationRequests: [{ type: "NOTICE", messageKey: "stop" }] },
+          { id: "after", type: "MISSION_TRANSITION", trigger: "AFTER_OPERATION",
+            requiredCompletedEventIds: ["following"] }
+        ] });
+        const runtime = createControllerRuntime(stage);
+        const { completion } = await startNewBattle(runtime);
+        try {
+          const actor = stage.getUnit("actor"), enemy = stage.getUnit("enemy");
+          const randomBefore = runtime.battleRandom.exportState();
+          const path = Array.from({ length: pathLength }, (_, i) => new Position(i + 1, 0));
+          const accepted = operation === "WAIT"
+            ? await runtime.controller.executeWait(actor, path, Facing.NORTH)
+            : await runtime.controller.executeAction(createActionRequest(operation, actor, enemy), path);
+          assert.equal(accepted, true, `${operation}, path=${pathLength}, interrupt=${interruptMovement}`);
+          assert.deepEqual(stage.map.getPosition(actor), new Position(interruptMovement ? 1 : pathLength, 0));
+          assert.deepEqual(stage.eventManager.getCompletedEventIds(), ["following", "stop", "after"]);
+          assert.deepEqual(runtime.presentationPort.requests.filter(r => r.type === "NOTICE").map(r => r.messageKey), ["stop", "following"]);
+          const actions = runtime.presentationPort.requests.filter(r => r.type === "ACTION");
+          if (interruptMovement) {
+            assert.equal(actions.length, 0);
+            assert.equal(actor.actionState, UnitActionState.FINISHED);
+            assert.equal(actor.facing, Facing.EAST);
+            assert.deepEqual(actor.remainingUses, { bow: 2, strategy: 4 });
+            assert.equal(enemy.troops, 500);
+            assert.deepEqual(runtime.battleRandom.exportState(), randomBefore);
+          } else {
+            assert.equal(actions.length, 1);
+            assert.equal(actor.actionState, operation === ActionType.CONFUSION_LV1
+              ? UnitActionState.TACTIC_COMMITTED : UnitActionState.FINISHED);
+            if (operation === "WAIT") assert.equal(actor.facing, Facing.NORTH);
+            assert.equal(actor.remainingUses.bow, operation === ActionType.BOW_ATTACK ? 1 : 2);
+            assert.equal(actor.remainingUses.strategy, operation === ActionType.CONFUSION_LV1 ? 3 : 4);
+          }
+          assert.equal(runtime.controller.isStableForSave(), true);
+          assert.deepEqual(runtime.controller.getDiagnostics(), []);
+        } finally { await disposePendingBattle(runtime, completion); }
+      }
+    }
+  }
+});
+
+test("the next event changes allegiance only after the first notice closes, and never after dispose", async () => {
+  for (const abort of [false, true]) {
+    const stage = createServiceStage({
+      units: [
+        { id: "player", army: "PLAYER", position: { x: 0, y: 0 } },
+        { id: "defector", army: "ENEMY", position: { x: 2, y: 0 } }
+      ],
+      events: [
+        { id: "arrival", type: "MISSION_TRANSITION", trigger: "PHASE_START",
+          presentationRequests: [{ type: "NOTICE", messageKey: "arrival" }] },
+        { id: "betrayal", type: "BETRAYAL", trigger: "PHASE_START",
+          requiredCompletedEventIds: ["arrival"], unitIds: ["defector"], targetArmy: "PLAYER" }
+      ]
+    });
+    let releaseNotice;
+    const presentationPort = new RecordingPresentationPort();
+    presentationPort.present = async request => {
+      presentationPort.requests.push(request);
+      if (request.messageKey === "arrival") {
+        await new Promise(resolve => { releaseNotice = resolve; });
+      }
+    };
+    const runtime = createControllerRuntime(stage, { presentationPort });
+    const completion = runtime.controller.startNewBattle();
+    try {
+      await waitUntil(() => Boolean(releaseNotice), "ARRIVAL_NOTICE");
+      const defector = stage.getUnit("defector");
+      assert.deepEqual(stage.eventManager.getCompletedEventIds(), ["arrival"]);
+      assert.equal(stage.armyManager.getAffiliation(defector), Affiliation.ENEMY);
+      assert.equal(runtime.controller.isStableForSave(), false);
+      assert.equal(runtime.checkpointPort.snapshots.length, 0);
+      if (abort) runtime.controller.dispose();
+      releaseNotice();
+      if (abort) {
+        await assert.rejects(completion, { name: "AbortError" });
+        // Even a presentation port that completes late must not advance the chain.
+        await new Promise(setImmediate);
+        assert.deepEqual(stage.eventManager.getCompletedEventIds(), ["arrival"]);
+        assert.equal(stage.armyManager.getAffiliation(defector), Affiliation.ENEMY);
+        assert.equal(runtime.checkpointPort.snapshots.length, 0);
+      } else {
+        await waitUntil(() => runtime.controller.isStableForSave(), "BETRAYAL_FINISHED");
+        assert.deepEqual(stage.eventManager.getCompletedEventIds(), ["arrival", "betrayal"]);
+        assert.equal(stage.armyManager.getAffiliation(defector), Affiliation.PLAYER);
+        assert.equal(runtime.checkpointPort.snapshots.length, 1);
+      }
+    } finally {
+      runtime.controller.dispose();
+      releaseNotice?.();
+      await completion.catch(() => {});
+    }
+  }
+});
+
+test("an event stopping movement on an escape cell resolves victory before the remaining path or action", async () => {
+  const stage = createServiceStage({ map: [Array(5).fill("plain")], units: [
+    { id: "actor", army: "PLAYER", position: { x: 0, y: 0 },
+      abilities: [UnitAbility.BOW_ATTACK], maxUses: { bow: 2 } },
+    { id: "enemy", army: "ENEMY", position: { x: 4, y: 0 } }
+  ], events: [
+    { id: "stop", type: "MISSION_TRANSITION", trigger: "UNIT_REACHED", interruptMovement: true }
+  ], objectives: [
+    { id: "exit", type: "REACH", outcome: "VICTORY", unitIds: ["actor"], destination: { x: 1, y: 0 }, radius: 0 }
+  ] });
+  const runtime = createControllerRuntime(stage);
+  const { completion } = await startNewBattle(runtime);
+  try {
+    const actor = stage.getUnit("actor");
+    await runtime.controller.executeAction(createActionRequest(ActionType.BOW_ATTACK, actor, stage.getUnit("enemy")),
+      [new Position(1, 0), new Position(2, 0)]);
+    assert.equal(runtime.controller.getBattleResult()?.outcome, BattleOutcome.VICTORY);
+    assert.deepEqual(stage.map.getPosition(actor), new Position(1, 0));
+    assert.equal(actor.remainingUses.bow, 2);
+    assert.equal(runtime.presentationPort.requests.filter(r => r.type === "ACTION").length, 0);
+    assert.equal((await completion).objectiveId, "exit");
+  } finally { runtime.controller.dispose(); await completion.catch(() => {}); }
+});
+
 class FailingCheckpointPort extends RecordingCheckpointPort {
   requestRecoverySave(snapshot) {
     super.requestRecoverySave(snapshot);

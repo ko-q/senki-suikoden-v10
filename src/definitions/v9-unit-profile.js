@@ -56,7 +56,8 @@ export function createV9UnitProfile(character, affiliation, move) {
   add(special.includes("山野適正"), A.WILD_TERRAIN_AFFINITY);
   add(illusion, A.ILLUSION); add(fire, A.FIRE_TACTIC); add(water, A.WATER_TACTIC);
   const intelligence = character.intelligence;
-  const level = illusion ? 1 : fire || water ? 0 : intelligence >= 97 ? 3 : intelligence >= 90 ? 2 : intelligence >= 50 ? 1 : 0;
+  // V9 uses strategy level 1 to cast illusion. Only ordinary strategists cast confusion.
+  const level = illusion || fire || water ? 0 : intelligence >= 97 ? 3 : intelligence >= 90 ? 2 : intelligence >= 50 ? 1 : 0;
   for (let n = 1; n <= level; n++) abilities.push(A[`CONFUSION_LEVEL_${n}`]);
   const points = [[100, 10], [95, 8], [90, 7], [85, 6], [80, 5], [70, 4], [65, 3], [60, 2], [50, 1]];
   const command = character.command;

@@ -6,7 +6,9 @@ import { CharacterManager } from "../src/domain/character.js";
 import { PresentationRequestType } from "../src/core/presentation-request.js";
 import { HiddenTrap, HiddenTrapKind } from "../src/domain/hidden-trap.js";
 import { Position } from "../src/domain/position.js";
-import { StageEventTrigger, StageEventType } from "../src/domain/stage-event.js";
+import {
+  StageEvent, StageEventManager, StageEventTrigger, StageEventType, createStageEventResult
+} from "../src/domain/stage-event.js";
 import { Facing, UnitStatus } from "../src/domain/unit.js";
 import { createV9CompatibleTerrainCatalog } from "../src/definitions/v9-compatible-terrain.js";
 import { StageFactory } from "../src/factories/stage-factory.js";
@@ -52,6 +54,42 @@ test("StageEventManager resolves dependencies to a fixed point without stopping 
     "notice.dependent"
   ]);
   assert.deepEqual(stage.eventManager.getCompletedEventIds(), ["dependent", "prerequisite"]);
+});
+
+test("an unfinished event ends this checkpoint and may complete at the next trigger", () => {
+  const attempts = [];
+  class DeferredEvent extends StageEvent {
+    canExecute() { return true; }
+    execute() {
+      attempts.push(this.id);
+      const completed = this.id === "later" || attempts.length > 1;
+      return createStageEventResult({
+        completed,
+        interruptMovement: !completed,
+        presentationRequests: [{ type: PresentationRequestType.NOTICE, messageKey: this.id }]
+      });
+    }
+  }
+  const trigger = StageEventTrigger.AFTER_OPERATION;
+  const manager = new StageEventManager(["first", "later"].map(id => new DeferredEvent({
+    id, trigger, type: StageEventType.MISSION_TRANSITION
+  })));
+  const stage = { eventManager: manager };
+  const seen = [];
+  const context = { stage, trigger, afterEventCompleted(event) { seen.push(event.id); } };
+  const first = manager.resolveChain(context);
+  assert.deepEqual(attempts, ["first"]);
+  assert.deepEqual(seen, []);
+  assert.deepEqual(manager.getCompletedEventIds(), []);
+  assert.deepEqual(first.presentationRequests.map(request => request.messageKey), ["first"]);
+  assert.equal(first.interruptMovement, true);
+  assert.equal(first.stopped, true);
+
+  const next = manager.resolveChain(context);
+  assert.deepEqual(attempts, ["first", "first", "later"]);
+  assert.deepEqual(seen, ["first", "later"]);
+  assert.deepEqual(manager.getCompletedEventIds(), ["first", "later"]);
+  assert.equal(next.stopped, false);
 });
 
 test("StageEventManager terminal callback latches the chain after an irreversible Event", () => {

@@ -105,7 +105,7 @@ export function findTriggerableHiddenTrap(stage, unit, positionValue = null) {
 }
 
 /**
- * 移動先の選択時に即時移動が必要か判定するため、経路順に最初のTrapを探す。
+ * 明示的な即時移動コマンドの検証に使う。経路順に最初のTrapを探す。
  * 位置・Trap・乱数は変更しない。経路の到達可否はMovementServiceが検証する。
  */
 export function findFirstTriggerableHiddenTrapOnPath(stage, unit, path) {

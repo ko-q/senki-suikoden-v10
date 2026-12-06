@@ -15,11 +15,14 @@ import {
   createResumeContext,
   PreparedBattleLoad
 } from "../core/prepared-battle-load.js";
+import {
+  inspectBattleCheckpointState,
+  inspectStageCheckpointState
+} from "../core/battle-checkpoint-state.js";
 import { Affiliation } from "../domain/army.js";
 import { BattleRandom } from "../domain/battle-random.js";
 import { HiddenTrap } from "../domain/hidden-trap.js";
 import { StagePhase } from "../domain/stage.js";
-import { UnitActionState } from "../domain/unit.js";
 import { StageFactory } from "../factories/stage-factory.js";
 import { SaveCodec, SaveKind } from "../persistence/save-codec.js";
 import { SaveMigrator } from "../persistence/save-migrator.js";
@@ -101,97 +104,20 @@ function validateAndRestoreTraps(stage, savedTraps) {
 }
 
 function validateStableResumeState(stage) {
-  const committed = [];
-  for (const unit of stage.unitOrder) {
-    invariant(
-      unit.actionState !== UnitActionState.MOVED,
-      "SAVE_LOAD_MOVED_UNIT_FORBIDDEN",
-      { unitId: unit.id }
-    );
-    const affiliation = stage.armyManager.getAffiliation(unit);
-    const position = stage.map.getPosition(unit);
-    if (unit.actionState === UnitActionState.TACTIC_COMMITTED) {
-      committed.push(unit);
-      continue;
-    }
-    if (unit.actionState === UnitActionState.READY) {
-      invariant(
-        unit.hasTroops()
-          && position !== null
-          && affiliation === stage.phase,
-        "SAVE_LOAD_READY_UNIT_INVALID",
-        { unitId: unit.id }
-      );
-      continue;
-    }
-    invariant(unit.actionState === UnitActionState.FINISHED, "SAVE_LOAD_ACTION_STATE_INVALID", {
-      unitId: unit.id
-    });
-  }
-
+  const inspection = inspectStageCheckpointState(stage);
+  invariant(inspection.stable, `SAVE_LOAD_${inspection.issue?.code}`, inspection.issue?.details);
   if (stage.phase === StagePhase.ENEMY) {
-    invariant(committed.length === 0, "SAVE_LOAD_ENEMY_TACTIC_COMMITTED");
     return createResumeContext(BattleResumeKind.ENEMY_CONTINUE);
   }
-  invariant(committed.length <= 1, "SAVE_LOAD_TACTIC_COMMITTED_MULTIPLE");
-  if (committed.length === 0) {
+  if (inspection.committedUnitId === null) {
     return createResumeContext(BattleResumeKind.UNIT_SELECT);
   }
-  const unit = committed[0];
-  invariant(
-    unit.hasTroops()
-      && stage.map.getPosition(unit) !== null
-      && stage.armyManager.playerArmy.has(unit),
-    "SAVE_LOAD_TACTIC_COMMITTED_INVALID",
-    { unitId: unit.id }
-  );
-  return createResumeContext(BattleResumeKind.TACTIC_FACING_SELECT, unit.id);
+  return createResumeContext(BattleResumeKind.TACTIC_FACING_SELECT, inspection.committedUnitId);
 }
 
 function validatePersistableBattle(battle) {
-  const committed = [];
-  for (const unit of battle.units) {
-    invariant(
-      unit.actionState !== UnitActionState.MOVED,
-      "SAVE_DATA_MOVED_UNIT_FORBIDDEN",
-      { unitId: unit.id }
-    );
-    const deployed = unit.army !== null && unit.position !== null && unit.troops > 0;
-    const defeated = unit.army !== null && unit.position === null && unit.troops === 0;
-    const reserve = unit.army === null && unit.position === null && unit.troops > 0;
-    invariant(deployed || defeated || reserve, "SAVE_DATA_UNIT_LIFECYCLE_INVALID", {
-      unitId: unit.id
-    });
-    if (!deployed) {
-      invariant(
-        unit.actionState === UnitActionState.FINISHED,
-        "SAVE_DATA_INACTIVE_UNIT_NOT_FINISHED",
-        { unitId: unit.id }
-      );
-    }
-    if (unit.actionState === UnitActionState.READY) {
-      invariant(unit.army === battle.phase, "SAVE_DATA_READY_UNIT_INVALID", {
-        unitId: unit.id
-      });
-    }
-    if (unit.actionState === UnitActionState.TACTIC_COMMITTED) {
-      committed.push(unit);
-    }
-  }
-
-  if (battle.phase === StagePhase.ENEMY) {
-    invariant(committed.length === 0, "SAVE_DATA_ENEMY_TACTIC_COMMITTED");
-    return;
-  }
-  invariant(committed.length <= 1, "SAVE_DATA_TACTIC_COMMITTED_MULTIPLE");
-  if (committed.length === 1) {
-    const unit = committed[0];
-    invariant(
-      unit.army === Affiliation.PLAYER && unit.position !== null && unit.troops > 0,
-      "SAVE_DATA_TACTIC_COMMITTED_INVALID",
-      { unitId: unit.id }
-    );
-  }
+  const inspection = inspectBattleCheckpointState(battle);
+  invariant(inspection.stable, `SAVE_DATA_${inspection.issue?.code}`, inspection.issue?.details);
 }
 
 function restoreBattleIntoNewStage(stage, battle) {
@@ -317,6 +243,10 @@ export class SaveService {
     }
 
     const expectedSlot = this.#ensureObservedSlot(slotId);
+    const current = this.#inspectRawSlot(slotId, saveKind, expectedSlot).publicResult;
+    if (current.writeProtected) {
+      return result({ ok: false, status: "protected", code: "SAVE_INCOMPATIBLE_GENERATION", slotId });
+    }
     const priorRevisions = [
       expectedSlot.primary,
       expectedSlot.temporary,
@@ -345,11 +275,7 @@ export class SaveService {
     const raw = this.#codec.encode(document);
     const frozenDocument = this.#codec.decode(raw);
     validateBattleDocumentAgainstRuntime(this.#stageFactory, frozenDocument);
-    const preserveCurrentAsBackup = this.#isCompatiblePrimary(
-      expectedSlot.primary,
-      slotId,
-      saveKind
-    );
+    const preserveCurrentAsBackup = current.source === "primary";
 
     try {
       const writeResult = this.#repository.writeSlot(slotId, raw, {
@@ -386,7 +312,14 @@ export class SaveService {
   }
 
   enqueueRecoveryDelete() {
-    const task = this.#recoveryQueue.then(() => this.deleteSlot({ slotId: "recovery" }));
+    const task = this.#recoveryQueue.then(() => {
+      const slotId = "recovery";
+      const expected = this.#ensureObservedSlot(slotId);
+      if (this.#inspectRawSlot(slotId, SaveKind.RECOVERY, expected).publicResult.writeProtected) {
+        return result({ ok: false, status: "protected", code: "SAVE_INCOMPATIBLE_GENERATION", slotId });
+      }
+      return this.deleteSlot({ slotId });
+    });
     this.#recoveryQueue = task.then(() => undefined, () => undefined);
     return task;
   }
@@ -587,28 +520,16 @@ export class SaveService {
     return captured;
   }
 
-  #isCompatiblePrimary(raw, slotId, saveKind) {
-    if (raw === null) {
-      return false;
-    }
-    const candidate = this.#parseCandidate(raw, slotId, saveKind);
-    return candidate.ok;
-  }
-
   #parseCandidate(raw, slotId, saveKind) {
     if (raw === null) {
       return { ok: false, code: "SAVE_MISSING" };
     }
     try {
-      const decoded = this.#codec.decode(raw);
+      const decoded = this.#codec.decode(raw, { expectedContentRevision: CONTENT_REVISION });
       const migration = this.#migrator.migrate(decoded);
       this.#codec.validateShape(migration.document);
       invariant(migration.document.slotId === slotId, "SAVE_SLOT_ID_MISMATCH");
       invariant(migration.document.saveKind === saveKind, "SAVE_KIND_MISMATCH");
-      invariant(
-        migration.document.contentRevision === CONTENT_REVISION,
-        "SAVE_CONTENT_REVISION_MISMATCH"
-      );
       const validated = validateBattleDocumentAgainstRuntime(
         this.#stageFactory,
         migration.document
@@ -639,6 +560,7 @@ export class SaveService {
       parsed: this.#parseCandidate(rawSlot[source], slotId, saveKind)
     }));
     const selectedIndex = candidates.findIndex((candidate) => candidate.parsed.ok);
+    const writeProtected = candidates.some(candidate => incompatibleCodes.has(candidate.parsed.code));
     const selected = selectedIndex < 0 ? null : candidates[selectedIndex];
     if (selected !== null) {
       const document = selected.parsed.migration.document;
@@ -650,6 +572,7 @@ export class SaveService {
         slotId,
         status: selected.source === "primary" ? "occupied" : selected.source,
         source: selected.source,
+        writeProtected,
         repairable,
         summary: this.#createSummary(document),
         guard: freezeGuard(
@@ -671,7 +594,7 @@ export class SaveService {
     const presentCandidates = candidates.filter((candidate) => candidate.sourceRaw !== null);
     const status = presentCandidates.length === 0
       ? "empty"
-      : presentCandidates.some((candidate) => incompatibleCodes.has(candidate.parsed.code))
+      : writeProtected
         ? "incompatible"
         : "corrupt";
     return {
@@ -679,6 +602,7 @@ export class SaveService {
         slotId,
         status,
         source: null,
+        writeProtected,
         repairable: false,
         summary: null,
         guard: freezeGuard(this.#repository.captureSlotState(rawSlot), null, null)

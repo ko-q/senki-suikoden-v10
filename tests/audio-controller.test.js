@@ -62,6 +62,26 @@ test("defeat replaces battle BGM once and keeps the v9 start offset", async () =
   runtime.controller.dispose();
 });
 
+test("returning to chapter selection invalidates a late battle theme even when the same menu decode is pending", async () => {
+  const runtime = createController();
+  try {
+    await runtime.controller.unlock();
+    await flushAudioTasks();
+    runtime.context.deferredDecode = true;
+    const firstMenu = runtime.controller.startTheme(AudioThemeId.STAGE_SELECT);
+    const battle = runtime.controller.startBattleThemeForChapter(2);
+    const returnedMenu = runtime.controller.startTheme(AudioThemeId.STAGE_SELECT);
+    await flushAudioTasks();
+    assert.equal(runtime.context.pendingDecodes.length, 2);
+    runtime.context.resolvePendingDecodes();
+    assert.deepEqual(await Promise.all([firstMenu, battle, returnedMenu]), [false, false, true]);
+    assert.equal(runtime.controller.currentThemeId, AudioThemeId.STAGE_SELECT);
+    assert.equal(runtime.context.startedSources.length, 1);
+  } finally {
+    runtime.controller.dispose();
+  }
+});
+
 test("title thunder and whiteout hiss keep the v9 synthesized source sequence", async () => {
   const runtime = createController();
   assert.equal(runtime.controller.playTitleThunder(), false);

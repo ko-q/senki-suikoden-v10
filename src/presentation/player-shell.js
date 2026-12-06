@@ -1,6 +1,6 @@
 import { renderStrategyGuide } from "./strategy-guide.js";
 import { StageSelectionScreen } from "./stage-selection-screen.js";
-import { formatV9ObjectiveText } from "../definitions/v9-objective-text.js";
+import { formatStageInformation } from "./stage-information.js";
 import { ModalFocus } from "./modal-focus.js";
 
 /** Owns navigation overlays; battle rules and session replacement stay in Game. */
@@ -8,7 +8,7 @@ export class PlayerShell {
   #elements; #stages; #game; #menu; #bindings = []; #battleBindings = [];
   #activeInfoButton = null;
   #infoFocus; #slotsFocus;
-  constructor({ elements, stages, game }) {
+  constructor({ elements, stages, game, onStageSelectionShown }) {
     this.#elements = elements; this.#stages = stages; this.#game = game;
     const blockedRoots = [elements.battleHost, elements.stageSelectOverlay];
     this.#infoFocus = new ModalFocus({ root: elements.battleInfoOverlay,
@@ -16,7 +16,7 @@ export class PlayerShell {
     this.#slotsFocus = new ModalFocus({ root: elements.saveSlotOverlay,
       initialFocus: elements.closeSaveSlotsButton, blockedRoots, onEscape: () => this.#hideSlots() });
     this.#menu = new StageSelectionScreen({ root: elements.stageSelectOverlay,
-      list: elements.stageList, loadButton: elements.stageSelectLoadButton, stages,
+      list: elements.stageList, loadButton: elements.stageSelectLoadButton, stages, onShow: onStageSelectionShown,
       onSelect: (stageId) => {
         const replacement = game.startNewBattle({ stageId });
         if (!replacement) this.openSlots();
@@ -74,13 +74,7 @@ export class PlayerShell {
     openSaveButton.disabled = !session.controller.isStableForSave();
     if (kind === "stage") {
       battleInfoTitle.textContent = source.title;
-      let objectiveText = source.objectiveText;
-      if (source.raid) {
-        objectiveText = session.stage.eventManager.isCompleted(`${source.id}_raid_complete`)
-          ? source.raid.escapeObjective
-          : source.objectiveText.replace("<br>", `（護送部隊殲滅まで残り${Math.max(0, source.raid.turnLimit - session.stage.turn + 1)}ターン）<br>`);
-      }
-      battleInfoBody.textContent = `${source.description}\n\n${formatV9ObjectiveText(objectiveText)}\n制限：${source.turnLimit}ターン`;
+      battleInfoBody.textContent = formatStageInformation(session.stage, source, session.screen.mode);
     } else if (kind === "status") {
       battleInfoTitle.textContent = "戦況";
       battleInfoBody.textContent = session.stage.battleLog.getEntries().map((entry) => entry.text).join("\n") || "戦闘履歴はまだありません。";

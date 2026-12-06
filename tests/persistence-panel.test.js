@@ -83,7 +83,7 @@ test("PersistencePanel renders slot capabilities and confirms destructive action
       inspection("manual_03", "incompatible"),
       inspection("manual_04", "temporary", summary("manual_04")),
       inspection("manual_05", "backup", summary("manual_05")),
-      inspection("manual_06", "backup", summary("manual_06"), false)
+      { ...inspection("manual_06", "backup", summary("manual_06"), false), writeProtected: true }
     ]);
 
     const occupiedActions = elements.manualSlotList.children[0].children[2];
@@ -106,6 +106,9 @@ test("PersistencePanel renders slot capabilities and confirms destructive action
     assert.equal(backupActions.children.length, 4);
     assert.equal(backupActions.children[3].textContent, "修復");
     assert.equal(protectedBackupActions.children.length, 3);
+    assert.equal(protectedBackupActions.children[0].disabled, true);
+    assert.equal(protectedBackupActions.children[1].disabled, false);
+    assert.match(elements.manualSlotList.children[5].children[1].textContent, /別の版のデータを保護/);
 
     occupiedActions.children[0].dispatch("click");
     occupiedActions.children[1].dispatch("click");

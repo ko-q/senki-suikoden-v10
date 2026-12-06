@@ -172,14 +172,6 @@ export class MovementService {
       return Object.freeze([]);
     }
 
-    const directDistance = Math.abs(destination.x - origin.x) + Math.abs(destination.y - origin.y);
-    if (directDistance === 1) {
-      const validation = this.validatePath(unit, [destination], stage);
-      return validation.valid
-        ? Object.freeze([freezePath([destination])])
-        : Object.freeze([]);
-    }
-
     const lowerBounds = this.#createLowerBounds(unit, destination, stage);
     const originLowerBound = lowerBounds.get(origin.toKey());
     if (originLowerBound === undefined || originLowerBound > unit.move) {
@@ -503,6 +495,9 @@ export class MovementService {
           continue;
         }
         const nextCost = current.cost + currentCell.terrain.getMoveCost(unit);
+        if (nextCost > unit.move) {
+          continue;
+        }
         const key = predecessor.toKey();
         const previousCost = distances.get(key);
         if (previousCost !== undefined && previousCost <= nextCost) {

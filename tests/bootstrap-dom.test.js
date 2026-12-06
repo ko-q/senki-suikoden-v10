@@ -12,7 +12,8 @@ import {
 import { MemoryStorage } from "../test-support/memory-storage.js";
 import {
   FakeAudioContext,
-  createFakeAudioFetcher
+  createFakeAudioFetcher,
+  flushAudioTasks
 } from "../test-support/fake-audio.js";
 
 async function waitUntil(predicate, label) {
@@ -66,8 +67,11 @@ test("bootstrap opens all nine chapters, starts the selected v9 battle, and load
   };
   globalThis.localStorage = storage;
   globalThis.confirm = () => { throw new Error("NATIVE_CONFIRM_MUST_NOT_BE_USED"); };
-  globalThis.AudioContext = FakeAudioContext;
-  globalThis.fetch = createFakeAudioFetcher();
+  const audio = new FakeAudioContext();
+  const requestedAudio = [];
+  const playingLoop = () => audio.startedSources.findLast(source => source.loop && source.stopped.length === 0);
+  globalThis.AudioContext = function () { return audio; };
+  globalThis.fetch = createFakeAudioFetcher(requestedAudio);
 
   try {
     await import(`../src/app/bootstrap.js?dom-test=${Date.now()}`);
@@ -76,8 +80,16 @@ test("bootstrap opens all nine chapters, starts the selected v9 battle, and load
     title.root.dispatch("click");
     await waitUntil(() => title.root.classList.has("intro"), "TITLE_INTRO");
     await waitUntil(() => title.root.classList.has("ready"), "TITLE_READY");
+    const titleTheme = playingLoop();
+    assert.ok(titleTheme);
     title.root.dispatch("click");
     await waitUntil(() => !shell.stageSelectOverlay.hidden, "STAGE_MENU");
+    await flushAudioTasks();
+    assert.ok(requestedAudio.some(url => url.endsWith("/stage-select-theme.ogg")));
+    const menuTheme = playingLoop();
+    assert.ok(menuTheme);
+    assert.equal(titleTheme.stopped.length, 1);
+    assert.notEqual(menuTheme.buffer, titleTheme.buffer);
     assert.equal(createdViews.length, 0);
     assert.equal(shell.stageList.children.length, 9);
     assert.equal(shell.stageList.children[0].children[0].textContent, "第一章　少華山への道");
@@ -174,8 +186,20 @@ test("bootstrap opens all nine chapters, starts the selected v9 battle, and load
     assert.equal(storage.getItem("senki_suikoden_save_v2"), "v9-untouched");
     secondView.elements.stageInfoButton.dispatch("click");
     assert.equal(shell.battleInfoTitle.textContent, "第一章　少華山への道");
+    const loadedBattleTheme = playingLoop();
+    assert.ok(loadedBattleTheme);
+    assert.notEqual(loadedBattleTheme.buffer, menuTheme.buffer);
     shell.returnStageSelectButton.dispatch("click");
+    await flushAudioTasks();
+    assert.equal(shell.stageSelectOverlay.hidden, false);
+    assert.equal(loadedBattleTheme.stopped.length, 1);
+    assert.equal(playingLoop()?.buffer, menuTheme.buffer);
     shell.stageList.children[8].dispatch("click");
+    await flushAudioTasks();
+    assert.ok(requestedAudio.some(url => url.endsWith("/battle-strategy.ogg")));
+    const lastChapterTheme = playingLoop();
+    assert.ok(lastChapterTheme);
+    assert.notEqual(lastChapterTheme.buffer, menuTheme.buffer);
     assert.equal(createdViews.length, 3);
     assert.equal(createdViews[2].elements.board.children.length, 160);
     assert.equal(firstView.elements.stageInfoButton.listeners.has("click"), false);

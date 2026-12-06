@@ -8,7 +8,8 @@ import { SaveKind } from "../src/persistence/save-codec.js";
 import { SaveRepository } from "../src/persistence/save-repository.js";
 import { SaveService } from "../src/services/save-service.js";
 import { MemoryStorage } from "../test-support/memory-storage.js";
-import { BattleRandom, BattleController, MovementService, CombatService, TacticService, StatusService, AIService } from "../src/index.js";
+import { BattleRandom, BattleController, MovementService, CombatService, TacticService, StatusService, AIService,
+  ActionType, UnitAbility, createActionQueryContext, createActionRequest } from "../src/index.js";
 import { createBattleSaveData } from "../src/core/battle-save-data.js";
 import { playSorceryVictory } from "../test-support/sorcery-victory-route.js";
 
@@ -37,6 +38,24 @@ function saveAndPrepare(saves, controller) {
   const guard = saves.inspectSlot("manual_01", SaveKind.MANUAL).guard;
   return saves.prepareLoad({ slotId: "manual_01", saveKind: SaveKind.MANUAL, guard });
 }
+
+test("seventh chapter illusion users cannot substitute confusion against an illusion-immune opponent", () => {
+  const stage = createFactory().create(id), tactics = new TacticService();
+  const caster = stage.getUnit("gongsun_sheng_gaotang"), gao = stage.getUnit("gao_lian");
+  const guard = stage.getUnit("feitian_divine2");
+  const origin = createActionQueryContext(caster, { x: 4, y: 1 });
+  for (const target of [guard, gao]) {
+    assert.equal(tactics.canExecute(createActionRequest(ActionType.CONFUSION_LV1, caster, target), stage, origin), false);
+    assert.equal(tactics.canExecute(createActionRequest(ActionType.ILLUSION, caster, target), stage, origin), target === guard);
+  }
+  const sorcerers = stage.getUnits().filter(unit => unit.hasAbility(UnitAbility.ILLUSION));
+  assert.equal(sorcerers.length, 12);
+  for (const unit of sorcerers) {
+    assert.equal(unit.hasAbility(UnitAbility.CONFUSION_LEVEL_1), false, unit.id);
+    assert.equal(unit.hasAbility(UnitAbility.WIDE_ILLUSION), unit === gao, unit.id);
+    assert.equal(unit.remainingUses.strategy, 6, unit.id);
+  }
+});
 
 test("seventh chapter wins from its original formation, with identical saves through illusion, both sorcerers' defeat and the final attack", async () => {
   const factory = createFactory(), checkpoints = new Map();

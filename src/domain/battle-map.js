@@ -70,6 +70,17 @@ export class BattleMap {
     return this.#cells[y][x];
   }
 
+  // Cost of entering each cell of an already selected route, excluding the origin.
+  getPathMoveCost(unit, path) {
+    let cost = 0;
+    for (const position of path) {
+      const cell = this.getCellAt(position.x, position.y);
+      invariant(cell !== null, "MAP_PATH_OUTSIDE", { position });
+      cost += cell.terrain.getMoveCost(unit);
+    }
+    return cost;
+  }
+
   getPosition(unit) {
     invariant(unit instanceof Unit, "MAP_UNIT_REQUIRED");
     const position = this.#positionsByUnit.get(unit);

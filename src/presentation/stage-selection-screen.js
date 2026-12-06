@@ -2,11 +2,12 @@ import { invariant } from "../core/domain-error.js";
 
 /** Owns the chapter menu only. Battle creation and saved-game loading belong to Game. */
 export class StageSelectionScreen {
-  #root; #bindings = []; #disposed = false;
-  constructor({ root, list, loadButton, stages, onSelect, onLoad }) {
+  #root; #bindings = []; #disposed = false; #onShow;
+  constructor({ root, list, loadButton, stages, onSelect, onLoad, onShow = () => {} }) {
     invariant(root && list && loadButton, "STAGE_SELECTION_ELEMENTS_REQUIRED");
-    invariant(typeof onSelect === "function" && typeof onLoad === "function", "STAGE_SELECTION_HANDLERS_REQUIRED");
+    invariant([onSelect, onLoad, onShow].every(handler => typeof handler === "function"), "STAGE_SELECTION_HANDLERS_REQUIRED");
     this.#root = root;
+    this.#onShow = onShow;
     list.replaceChildren();
     for (const stage of stages) {
       const button = document.createElement("button");
@@ -19,7 +20,12 @@ export class StageSelectionScreen {
     this.#listen(loadButton, () => { if (!this.#disposed && !this.#root.hidden) onLoad(); });
   }
   #listen(element, handler) { element.addEventListener("click", handler); this.#bindings.push({ element, handler }); }
-  show() { if (!this.#disposed) { this.#root.hidden = false; this.#root.setAttribute("aria-hidden", "false"); } }
+  show() {
+    if (this.#disposed || !this.#root.hidden) return;
+    this.#root.hidden = false;
+    this.#root.setAttribute("aria-hidden", "false");
+    this.#onShow();
+  }
   hide() { this.#root.hidden = true; this.#root.setAttribute("aria-hidden", "true"); }
   dispose() {
     this.hide(); this.#disposed = true;

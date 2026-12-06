@@ -197,7 +197,7 @@ export class AIService {
         ? this.#movementService.findPathToAdjacent(unit, target, stage)
         : Object.freeze([]);
       const endPosition = path.at(-1) ?? actorPosition;
-      const cost = this.#pathCost(unit, path, stage);
+      const cost = stage.map.getPathMoveCost(unit, path);
       if (
         manhattanDistance(endPosition, targetPosition) !== 1
         || cost > unit.move
@@ -446,7 +446,7 @@ export class AIService {
           distance,
           laneDistance: distanceFromLane,
           y,
-          totalCost: this.#pathCost(unit, path, stage)
+          totalCost: stage.map.getPathMoveCost(unit, path)
         };
         if (
           best === null
@@ -644,7 +644,7 @@ export class AIService {
       const endPosition = path.at(-1) ?? actorPosition;
       if (
         path.length > 0
-        && this.#pathCost(unit, path, stage) <= unit.move
+        && stage.map.getPathMoveCost(unit, path) <= unit.move
         && manhattanDistance(endPosition, stage.map.getPosition(target)) === 1
       ) {
         return true;
@@ -714,14 +714,6 @@ export class AIService {
       spent += moveCost;
     }
     return selected;
-  }
-
-  #pathCost(unit, path, stage) {
-    let cost = 0;
-    for (const position of path) {
-      cost += stage.map.getCellAt(position.x, position.y).terrain.getMoveCost(unit);
-    }
-    return cost;
   }
 
   #enemyTargets(unit, stage) {

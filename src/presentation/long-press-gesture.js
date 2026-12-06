@@ -4,14 +4,14 @@ export class LongPressGesture {
   constructor({ open, release, canOpen }) {
     this.#open = open; this.#release = release; this.#canOpen = canOpen;
   }
-  bind(element, getUnit) {
+  bind(element, getTarget) {
     const bindings = [];
     const listen = (type, listener) => { element.addEventListener(type, listener); bindings.push([type, listener]); };
     listen("pointerdown", (event) => {
       this.cancel(); this.#suppressClick = false;
       if (event.isPrimary === false || (event.button !== undefined && event.button !== 0) || !this.#canOpen()) return;
-      const unit = getUnit();
-      if (!unit) return;
+      const target = getTarget();
+      if (!target) return;
       this.#pointer = { element, id: event.pointerId, x: event.clientX, y: event.clientY };
       if (event.pointerType !== "touch") {
         try { element.setPointerCapture?.(event.pointerId); } catch { /* Pointer may have ended. */ }
@@ -20,7 +20,7 @@ export class LongPressGesture {
         this.#timer = null;
         if (!this.#pointer || !this.#canOpen()) return;
         this.#suppressClick = true;
-        this.#open(unit);
+        this.#open(target);
       }, 430);
     });
     listen("pointermove", (event) => {

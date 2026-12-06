@@ -12,6 +12,7 @@ import {
 } from "../core/action-request.js";
 import { BattleOutcome, createBattleResult } from "../core/battle-result.js";
 import { createBattleSaveData } from "../core/battle-save-data.js";
+import { inspectStageCheckpointState } from "../core/battle-checkpoint-state.js";
 import { BattleFlowState } from "../core/battle-flow-state.js";
 import { invariant } from "../core/domain-error.js";
 import {
@@ -339,40 +340,7 @@ export class BattleController {
       return false;
     }
 
-    const committed = [];
-    for (const unit of this.#stage.unitOrder) {
-      if (unit.actionState === UnitActionState.MOVED) {
-        return false;
-      }
-      if (unit.actionState === UnitActionState.TACTIC_COMMITTED) {
-        committed.push(unit);
-        continue;
-      }
-      if (
-        unit.actionState !== UnitActionState.READY
-        && unit.actionState !== UnitActionState.FINISHED
-      ) {
-        return false;
-      }
-
-      const army = this.#stage.armyManager.getArmy(unit);
-      const position = this.#stage.map.getPosition(unit);
-      if ((army === null || position === null || !unit.hasTroops())
-        && unit.actionState !== UnitActionState.FINISHED) {
-        return false;
-      }
-    }
-
-    if (committed.length === 0) {
-      return true;
-    }
-    if (committed.length !== 1 || this.#stage.phase !== StagePhase.PLAYER) {
-      return false;
-    }
-    const unit = committed[0];
-    return unit.hasTroops()
-      && this.#stage.map.getPosition(unit) !== null
-      && this.#stage.armyManager.playerArmy.has(unit);
+    return inspectStageCheckpointState(this.#stage).stable;
   }
 
   createSaveSnapshot() {
@@ -552,14 +520,38 @@ export class BattleController {
     }
 
     await this.#presentAction(request.type, request.actor, request.target, false);
-    const result = COMBAT_ACTION_TYPE_SET.has(request.type)
-      ? this.#combatService.execute(request, this.#stage, this.#battleRandom)
-      : this.#tacticService.execute(request, this.#stage, this.#battleRandom);
+    const result = this.#executeActionByType(request);
     const keepFacingSelection = keepPlayerTacticFacing
       && TACTIC_ACTION_TYPE_SET.has(request.type)
       && request.actor.hasTroops();
     this.#setActionCompletedState(request.actor, keepFacingSelection);
     await this.#resolveActionConsequences(request.actor, request.type, result);
+  }
+
+  #executeActionByType(request) {
+    const { type, actor, target } = request;
+    switch (type) {
+      case ActionType.NORMAL_ATTACK:
+      case ActionType.BOW_ATTACK:
+      case ActionType.CHARGE:
+        return this.#combatService.execute(request, this.#stage, this.#battleRandom);
+      case ActionType.CONFUSION_LV1:
+        return this.#tacticService.executeConfusionLv1(actor, target, this.#stage, this.#battleRandom);
+      case ActionType.CONFUSION_LV2:
+        return this.#tacticService.executeConfusionLv2(actor, target, this.#stage, this.#battleRandom);
+      case ActionType.CONFUSION_LV3:
+        return this.#tacticService.executeConfusionLv3(actor, target, this.#stage, this.#battleRandom);
+      case ActionType.ILLUSION:
+        return this.#tacticService.executeIllusion(actor, target, this.#stage, this.#battleRandom);
+      case ActionType.WIDE_ILLUSION:
+        return this.#tacticService.executeWideIllusion(actor, this.#stage, this.#battleRandom);
+      case ActionType.FIRE:
+        return this.#tacticService.executeFire(actor, target, this.#stage, this.#battleRandom);
+      case ActionType.WATER:
+        return this.#tacticService.executeWater(actor, target, this.#stage, this.#battleRandom);
+      default:
+        invariant(false, "BATTLE_ACTION_TYPE_INVALID", { type });
+    }
   }
 
   async #executeWaitPlan(actor, path, finalFacing) {
@@ -648,18 +640,21 @@ export class BattleController {
         return Object.freeze({ completed: false, terminal: true });
       }
 
+      let interruptMovement = trapResult.interruptMovement;
       if (unit.hasTroops() && this.#stage.map.getPosition(unit) !== null) {
-        await this.#resolveStageEventChain(StageEventTrigger.UNIT_REACHED, {
+        const eventInterruptedMovement = await this.#resolveStageEventChain(StageEventTrigger.UNIT_REACHED, {
           unit,
           position: this.#stage.map.getPosition(unit)
         });
+        // Finish the event chain, then honor its stop request before the next step/action.
+        interruptMovement ||= eventInterruptedMovement;
         if (this.#latchedResult !== null) {
           await this.#finishBattle();
           return Object.freeze({ completed: false, terminal: true });
         }
         // V9 checks escape after movement stops, not while crossing its zone.
         const movementStopsHere = index === path.length - 1
-          || trapResult.interruptMovement
+          || interruptMovement
           || !this.#canContinueMovement(unit);
         if (movementStopsHere && this.#resolveVictory()) {
           await this.#finishBattle();
@@ -668,7 +663,7 @@ export class BattleController {
       }
 
       if (
-        trapResult.interruptMovement
+        interruptMovement
         || !this.#canContinueMovement(unit)
       ) {
         return Object.freeze({ completed: false, terminal: false });
@@ -696,7 +691,7 @@ export class BattleController {
       return Object.freeze({ interruptMovement: true, terminal: true });
     }
 
-    await this.#resolveStageEventChain(StageEventTrigger.TRAP_TRIGGERED, {
+    const eventInterruptedMovement = await this.#resolveStageEventChain(StageEventTrigger.TRAP_TRIGGERED, {
       unit,
       trap,
       result
@@ -706,7 +701,7 @@ export class BattleController {
       return Object.freeze({ interruptMovement: true, terminal: true });
     }
     return Object.freeze({
-      interruptMovement: result.interruptMovement,
+      interruptMovement: result.interruptMovement || eventInterruptedMovement,
       terminal: false
     });
   }
@@ -770,18 +765,27 @@ export class BattleController {
   }
 
   async #resolveStageEventChain(trigger, payload) {
-    const chain = this.#stage.eventManager.resolveChain({
-      trigger,
-      stage: this.#stage,
-      payload,
-      afterEventCompleted: (event) => {
+    const context = { trigger, stage: this.#stage, payload };
+    let interruptMovement = false;
+    while (true) {
+      this.#throwIfDisposed();
+      const execution = this.#stage.eventManager.resolveNext(context);
+      if (execution === null) {
+        return interruptMovement;
+      }
+      const { event, result } = execution;
+      if (result.completed) {
         this.#logRecorder.event(event);
         this.#activateControlledUnits(event);
-        return this.#resolveDefeatCheckpoint();
       }
-    });
-    await this.#presentAll(chain.presentationRequests);
-    return chain;
+      interruptMovement ||= result.interruptMovement;
+      const defeated = this.#resolveDefeatCheckpoint();
+      await this.#presentAll(result.presentationRequests);
+      this.#throwIfDisposed();
+      if (defeated || !result.completed) {
+        return interruptMovement;
+      }
+    }
   }
 
   #activateControlledUnits(completedEvent) {
@@ -1139,27 +1143,12 @@ export class BattleController {
   }
 
   #validateResumeState() {
+    const inspection = inspectStageCheckpointState(this.#stage);
     invariant(
-      !this.#stage.unitOrder.some((unit) => unit.actionState === UnitActionState.MOVED),
-      "BATTLE_RESUME_MOVED_UNIT_FORBIDDEN"
+      inspection.stable,
+      `BATTLE_RESUME_${inspection.issue?.code}`,
+      inspection.issue?.details
     );
-    const committed = this.#stage.unitOrder.filter((unit) => (
-      unit.actionState === UnitActionState.TACTIC_COMMITTED
-    ));
-    if (this.#stage.phase === StagePhase.ENEMY) {
-      invariant(committed.length === 0, "BATTLE_RESUME_ENEMY_TACTIC_COMMITTED");
-      return;
-    }
-    invariant(committed.length <= 1, "BATTLE_RESUME_TACTIC_COMMITTED_MULTIPLE");
-    if (committed.length === 1) {
-      const unit = committed[0];
-      invariant(
-        unit.hasTroops()
-          && this.#stage.map.getPosition(unit) !== null
-          && this.#stage.armyManager.playerArmy.has(unit),
-        "BATTLE_RESUME_TACTIC_COMMITTED_INVALID"
-      );
-    }
   }
 
   #claimStart() {

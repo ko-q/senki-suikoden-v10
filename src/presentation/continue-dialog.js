@@ -9,23 +9,23 @@ export class ContinueDialog {
       blockedRoots: [...(root.parentNode?.children ?? [])].filter(element => element !== root),
       // Dialogue and briefing require the explicit Continue action, as in V9.
       onEscape: () => {} });
-    const advance = () => {
-      if (!this.#disposed && !root.hidden && !button.disabled && !root.closest?.("[hidden], [inert]")) onContinue();
+    const advance = (fromKeyboard) => {
+      if (!this.#disposed && !root.hidden && !button.disabled && !root.closest?.("[hidden], [inert]")) onContinue(fromKeyboard);
     };
     this.#bindings = [
-      ["click", advance],
+      ["click", () => advance(false)],
       ["keydown", event => {
         if (event.defaultPrevented || event.isComposing || !["Enter", " "].includes(event.key)) return;
         event.preventDefault(); event.stopPropagation?.();
         if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
-        if (event.key === "Enter") advance();
+        if (event.key === "Enter") advance(true);
         else this.#spacePressed = true;
       }],
       ["keyup", event => {
         if (event.key !== " ") return;
         event.preventDefault(); event.stopPropagation?.();
         const pressed = this.#spacePressed; this.#spacePressed = false;
-        if (pressed && !event.isComposing) advance();
+        if (pressed && !event.isComposing) advance(true);
       }],
       ["blur", () => { this.#spacePressed = false; }]
     ];

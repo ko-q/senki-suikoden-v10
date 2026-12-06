@@ -48,7 +48,7 @@ test("V9 named casters retain their distinct success lines", () => {
 
 test("resolved tactic presents status then dialogue without changing troops, effects, uses or RNG", () => {
   const { stage, actor, target } = setup(), random = new BattleRandom(1);
-  const result = new TacticService().execute({ type: "CONFUSION_LV2", actor, target }, stage, random);
+  const result = new TacticService().executeConfusionLv2(actor, target, stage, random);
   const before = createStageDigest(stage), randomBefore = random.exportState();
   const requests = new BattlePresentationFactory(stage).actionResult(actor, result.type, result);
   assert.deepEqual(requests.map(request => request.type), ["STATUS", "DIALOGUE"]);

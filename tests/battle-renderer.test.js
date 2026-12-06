@@ -34,6 +34,101 @@ function bindNoopHandlers(renderer) {
   });
 }
 
+test("keyboard board navigation survives redraws without selecting cells or taking focus from a dialog", () => {
+  const restore = installFakeDocument();
+  const elements = createFakeBattleElements();
+  const board = elements.board;
+  const doc = globalThis.document;
+  doc.body = {};
+  doc.activeElement = doc.body;
+  board.ownerDocument = doc;
+  // Model the two browser focus events absent from the test DOM.
+  const create = doc.createElement;
+  doc.createElement = (...args) => {
+    const node = create(...args);
+    node.matches = selector => selector === ":focus-visible";
+    node.focus = () => {
+      doc.activeElement = node;
+      if (node.parentNode === board) board.dispatch("focusin", { target: node });
+    };
+    return node;
+  };
+  const replace = board.replaceChildren.bind(board);
+  board.replaceChildren = (...items) => {
+    if (doc.activeElement.parentNode === board) doc.activeElement = doc.body;
+    replace(...items);
+  };
+  const stage = createServiceStage({
+    map: [["plain", "plain"], ["plain", "plain"]],
+    units: [{ id: "ally", army: "PLAYER", position: { x: 1, y: 1 } }]
+  });
+  const renderer = new BattleRenderer(elements);
+  const view = { mode: "UNIT_SELECT", selectedUnit: null, inputLocked: false,
+    candidatePaths: [], selectedPathIndex: 0, availableActions: [], selectableTargets: [], reachableByKey: new Map() };
+  const stops = () => board.children.filter(cell => cell.tabIndex === 0);
+  try {
+    bindNoopHandlers(renderer);
+    renderer.render(stage, view);
+    assert.deepEqual(stops(), [board.children[3]]);
+    const startButton = elements.missionStartButton;
+    startButton.focus = () => { doc.activeElement = startButton; };
+    const briefing = { victory: "勝利", defeat: "敗北" };
+    for (const keyboard of [false, true]) {
+      renderer.showMission(briefing);
+      if (keyboard) startButton.dispatch("keydown", { key: "Enter" });
+      else startButton.dispatch("click");
+      renderer.hideMission();
+      doc.activeElement = doc.body;
+      renderer.render(stage, view);
+      assert.equal(doc.activeElement, keyboard ? board.children[3] : doc.body);
+    }
+    doc.activeElement = doc.body;
+    renderer.render(stage, view);
+    assert.equal(doc.activeElement, doc.body, "the opening focus request is used only once");
+    const before = createStageDigest(stage);
+    board.children[3].focus();
+    board.dispatch("keydown", { key: "ArrowLeft", target: doc.activeElement });
+    assert.equal(doc.activeElement, board.children[2]);
+    board.dispatch("keydown", { key: "ArrowLeft", target: doc.activeElement });
+    assert.equal(doc.activeElement, board.children[2], "left edge must not wrap to previous row");
+    renderer.render(stage, view);
+    assert.equal(doc.activeElement, board.children[2]);
+    assert.deepEqual(stops(), [board.children[2]]);
+    board.dispatch("keydown", { key: "ArrowUp", target: doc.activeElement });
+    assert.equal(doc.activeElement, board.children[0]);
+    renderer.render(stage, { ...view, mode: "LOCKED", inputLocked: true });
+    assert.deepEqual(stops(), []);
+    assert.equal(doc.activeElement, doc.body);
+    renderer.render(stage, view);
+    assert.equal(doc.activeElement, board.children[0]);
+    renderer.render(stage, { ...view, mode: "LOCKED", inputLocked: true });
+    elements.dialogueNextButton.focus = () => { doc.activeElement = elements.dialogueNextButton; };
+    renderer.renderDialogue({ narratorLabel: "語り", text: "撹乱成功" });
+    renderer.render(stage, { ...view, mode: "LOCKED", inputLocked: true });
+    assert.equal(doc.activeElement, elements.dialogueNextButton);
+    renderer.hideDialogue();
+    renderer.render(stage, view);
+    assert.equal(doc.activeElement, board.children[0], "resume even if the hidden Continue button still holds focus");
+    board.dispatch("keydown", { key: "ArrowRight", target: doc.activeElement });
+    assert.equal(doc.activeElement, board.children[1]);
+    renderer.render(stage, { ...view, mode: "LOCKED", inputLocked: true });
+    doc.activeElement = elements.stageInfoButton;
+    renderer.render(stage, view);
+    assert.equal(doc.activeElement, elements.stageInfoButton, "a toolbar button keeps user-initiated focus");
+    renderer.render(stage, { ...view, mode: "LOCKED", inputLocked: true });
+    renderer.renderDialogue({ narratorLabel: "語り", text: "戦況" });
+    renderer.render(stage, { ...view, mode: "LOCKED", inputLocked: true });
+    renderer.hideDialogue();
+    doc.activeElement = doc.body;
+    renderer.render(stage, view);
+    assert.equal(doc.activeElement, doc.body, "a dialogue entered from outside the board cannot claim focus for the board");
+    assert.equal(createStageDigest(stage), before);
+  } finally {
+    renderer.unbindHandlers();
+    restore();
+  }
+});
+
 test("presentation focus follows offscreen enemies while commands stay locked and stops following after it clears", () => {
   const restore = installFakeDocument();
   const stage = createServiceStage({ map: Array.from({ length: 10 }, () => ["plain"]),

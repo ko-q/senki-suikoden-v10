@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { GAME_VERSION, CONTENT_REVISION } from "../src/config/version.js";
 import { V9_OPENING_STAGE_SOURCE } from "../src/definitions/v9-opening-stage-source.js";
 
-const sourceRoot = fileURLToPath(new URL("../", import.meta.url));
+const defaultSourceRoot = fileURLToPath(new URL("../", import.meta.url));
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const publicDirectories = ["src", "styles", "assets"];
 
@@ -21,19 +21,23 @@ async function collectFiles(root, relative = "") {
   return files.sort();
 }
 
+export async function siteAssetBase(version, sourceFiles, readSource) {
+  const fingerprint = createHash("sha256");
+  for (const name of [...sourceFiles].sort()) {
+    fingerprint.update(name).update("\0").update(await readSource(name)).update("\0");
+  }
+  return `builds/${version}-${fingerprint.digest("hex").slice(0, 12)}`;
+}
+
 /** The same allowlisted files are used in local preview and Pages deployment. */
-export async function buildSite(outputRoot) {
+export async function buildSite(outputRoot, { sourceRoot = defaultSourceRoot } = {}) {
   // Deliberately refuse existing directories: never erase or mix an older release.
   await mkdir(outputRoot);
   const sourceFiles = ["index.html"];
   for (const directory of publicDirectories) sourceFiles.push(...await collectFiles(sourceRoot, directory));
-  const fingerprint = createHash("sha256");
-  for (const name of sourceFiles.sort()) {
-    fingerprint.update(name).update("\0").update(await readFile(path.join(sourceRoot, name))).update("\0");
-  }
   // Give the entire module graph a new URL, not just bootstrap.js. Browsers can
   // otherwise combine a new HTML entry with still-fresh modules from dev.13.
-  const assetBase = `builds/${GAME_VERSION}-${fingerprint.digest("hex").slice(0, 12)}`;
+  const assetBase = await siteAssetBase(GAME_VERSION, sourceFiles, (name) => readFile(path.join(sourceRoot, name)));
   const assetRoot = path.join(outputRoot, assetBase);
   await mkdir(assetRoot, { recursive: true });
   for (const name of publicDirectories) {

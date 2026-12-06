@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -28,8 +30,8 @@ jobs:
         run: |
           node --check src/app/bootstrap.js
           node --check src/index.js
-      - name: Prepare static site
-        run: node scripts/build-site.mjs
+      - name: Package the current game and retain earlier asset URLs
+        run: node scripts/build-pages.mjs
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4
         with:
